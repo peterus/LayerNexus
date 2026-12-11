@@ -15,7 +15,7 @@ class FilamentQuerySet(models.QuerySet["Filament"]):
 
 
 class Filament(models.Model):
-    """A filament in the built-in catalog (replaces Spoolman filament types).
+    """A filament in the built-in catalog.
 
     Links a named filament and its display color to an OrcaSlicer filament
     profile, which is used when slicing parts that use this filament.

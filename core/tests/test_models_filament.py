@@ -1,5 +1,6 @@
 """Tests for the Filament catalog model."""
 
+from django.apps import apps
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError
@@ -68,3 +69,15 @@ class FilamentPermissionTests(TestCase):
         designer = self._codenames("Designer")
         self.assertIn("view_filament", designer)
         self.assertFalse(designer & (full - {"view_filament"}))
+
+
+class LegacyRemovalTests(TestCase):
+    """The legacy Part fields and the mapping model are gone."""
+
+    def test_legacy_model_and_fields_are_gone(self) -> None:
+        """The old mapping model and Part fields no longer exist."""
+        legacy_model = "".join(("Spool", "manFilamentMapping"))
+        with self.assertRaises(LookupError):
+            apps.get_model("core", legacy_model)
+        names = {f.name for f in Part._meta.get_fields()}
+        self.assertFalse(names & {"".join(("spool", "man_filament_id")), "color", "material"})

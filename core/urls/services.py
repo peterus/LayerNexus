@@ -5,8 +5,6 @@ from django.urls import path
 from core.views import (
     PrinterStatusView,
     SliceJobStatusView,
-    SpoolmanFilamentsAPIView,
-    SpoolmanSpoolsView,
     UploadToPrinterView,
 )
 
@@ -15,16 +13,6 @@ urlpatterns = [
         "jobs/<int:pk>/slice-status/",
         SliceJobStatusView.as_view(),
         name="slice_job_status",
-    ),
-    path(
-        "printers/<int:printer_pk>/spools/",
-        SpoolmanSpoolsView.as_view(),
-        name="spoolman_spools",
-    ),
-    path(
-        "api/spoolman/filaments/",
-        SpoolmanFilamentsAPIView.as_view(),
-        name="spoolman_filaments_api",
     ),
     path(
         "printers/<int:printer_pk>/status/",

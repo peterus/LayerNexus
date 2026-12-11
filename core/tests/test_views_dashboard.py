@@ -47,20 +47,6 @@ class DashboardViewTests(TestDataMixin, TestCase):
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
-class MaterialsListViewTests(TestDataMixin, TestCase):
-    """Tests for the Spoolman-backed materials list view."""
-
-    def setUp(self):
-        super().setUp()
-        self.client = Client()
-        self.client.login(username="testuser", password="testpass123")
-
-    def test_list_200(self):
-        r = self.client.get(reverse("core:materialprofile_list"))
-        self.assertEqual(r.status_code, 200)
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
 class StatisticsViewTests(TestDataMixin, TestCase):
     """Tests for the statistics view."""
 

@@ -162,21 +162,6 @@ def meters_format(value):
 
 
 @register.filter
-def mapping_profile_id(mappings_dict, filament_id):
-    """Return the orca_filament_profile PK for a given Spoolman filament ID.
-
-    Usage: {{ mappings_by_filament_id|mapping_profile_id:filament.id }}
-    Returns the profile PK (int) or empty string if no mapping exists.
-    """
-    if not isinstance(mappings_dict, dict):
-        return ""
-    mapping = mappings_dict.get(filament_id)
-    if mapping and mapping.orca_filament_profile_id:
-        return mapping.orca_filament_profile_id
-    return ""
-
-
-@register.filter
 def strip_port(url):
     """Remove the port from a URL so the browser defaults to port 80/443.
 
@@ -201,7 +186,7 @@ def dict_get(d: dict, key) -> str:
     Useful for dict lookups with variable keys in templates where
     ``dict.key`` syntax cannot be used.
 
-    Usage: ``{{ filament_names|dict_get:part.spoolman_filament_id }}``
+    Usage: ``{{ filament_names|dict_get:part.pk }}``
 
     Args:
         d: Dictionary to look up.

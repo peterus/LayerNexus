@@ -7,7 +7,7 @@ from unittest.mock import patch
 from django.test import TestCase
 from django.utils import timezone
 
-from core.models import Part, PrintJob, PrintJobPart, PrintJobPlate, PrintQueue
+from core.models import Filament, Part, PrintJob, PrintJobPart, PrintJobPlate, PrintQueue
 from core.services import operator_dialog
 from core.services.moonraker import MoonrakerError
 from core.services.operator_dialog import (
@@ -38,6 +38,8 @@ class _DialogTestBase(TestDataMixin, TestCase):
         self.printer.moonraker_url = "http://printer:7125"
         self.printer.operator_prompts_enabled = True
         self.printer.save()
+        self.part.filament = Filament.objects.create(name="PLA red", color_hex="ff0000")
+        self.part.save()
         self.job = PrintJob.objects.create(name="Bracket", status=PrintJob.STATUS_SLICED, created_by=self.user)
         PrintJobPart.objects.create(print_job=self.job, part=self.part, quantity=2)
         self.plate1 = PrintJobPlate.objects.create(
@@ -61,8 +63,9 @@ class FilamentSummaryTests(_DialogTestBase):
         self.assertEqual(filament_summary(self.job), "Filament: PLA red")
 
     def test_filament_summary_multiple_distinct(self):
-        same = Part.objects.create(project=self.project, name="Same", material="PLA", color="red")
-        other = Part.objects.create(project=self.project, name="Other", material="PETG", color="Black")
+        same = Part.objects.create(project=self.project, name="Same", filament=self.part.filament)
+        other_filament = Filament.objects.create(name="PETG Black", color_hex="000000")
+        other = Part.objects.create(project=self.project, name="Other", filament=other_filament)
         PrintJobPart.objects.create(print_job=self.job, part=same)
         PrintJobPart.objects.create(print_job=self.job, part=other)
         self.assertEqual(filament_summary(self.job), "Filament: PETG Black, PLA red")

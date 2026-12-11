@@ -61,15 +61,6 @@ class FilamentManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_filaments"
 
 
-class FilamentMappingManageMixin(RoleRequiredMixin):
-    """Require permission to manage Spoolman filament mappings.
-
-    Deprecated: kept until the Spoolman integration is removed.
-    """
-
-    permission_required = "core.can_manage_filament_mappings"
-
-
 class QueueManageMixin(RoleRequiredMixin):
     """Require permission to add/remove jobs from the print queue."""
 

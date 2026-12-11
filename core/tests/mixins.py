@@ -108,8 +108,6 @@ class TestDataMixin:
             name="Test Part",
             project=self.project,
             quantity=3,
-            color="red",
-            material="PLA",
             filament_used_grams=10.5,
             filament_used_meters=3.4,
         )

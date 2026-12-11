@@ -49,21 +49,15 @@ class PrintJobListFilamentTests(TestDataMixin, TestCase):
             project=self.project,
             quantity=1,
             name="PA",
-            material="PLA",
-            color="black",
             filament=self.fil_a,
         )
         self.part_b = Part.objects.create(
             project=self.project,
             quantity=1,
             name="PB",
-            material="PETG",
-            color="red",
             filament=self.fil_b,
         )
-        self.part_none = Part.objects.create(
-            project=self.project, quantity=1, name="PN", material="ABS", color="#abcdef"
-        )
+        self.part_none = Part.objects.create(project=self.project, quantity=1, name="PN")
         self.job_a = PrintJob.objects.create(name="JobA")
         self.job_b = PrintJob.objects.create(name="JobB")
         self.job_mixed = PrintJob.objects.create(name="JobMixed")
@@ -91,7 +85,7 @@ class PrintJobListFilamentTests(TestDataMixin, TestCase):
         self.assertEqual([b["label"] for b in job.filament_badges], ["Galaxy Black PLA", "Signal Red PETG"])
 
     def test_duplicate_filament_in_job_shown_once(self):
-        other = Part.objects.create(project=self.project, quantity=1, name="PA2", material="PLA", filament=self.fil_a)
+        other = Part.objects.create(project=self.project, quantity=1, name="PA2", filament=self.fil_a)
         PrintJobPart.objects.create(print_job=self.job_a, part=other)
         job = next(j for j in self._jobs() if j.pk == self.job_a.pk)
         self.assertEqual(len(job.filament_badges), 1)

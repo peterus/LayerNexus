@@ -107,21 +107,6 @@ class Part(models.Model):
         help_text="How many of this part the project needs.",
     )
     stl_file = models.FileField(upload_to="stl_files/", blank=True, null=True)  # also stores 3MF files
-    color = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="Filament color (auto-filled from Spoolman or free text)",
-    )
-    material = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="Material type (auto-filled from Spoolman or free text, e.g. PLA, PETG)",
-    )
-    spoolman_filament_id = models.IntegerField(
-        null=True,
-        blank=True,
-        help_text="Spoolman filament type ID — links this part to a Spoolman filament",
-    )
     filament = models.ForeignKey(
         "Filament",
         on_delete=models.PROTECT,
@@ -413,9 +398,6 @@ class Part(models.Model):
             name=self.name,
             quantity=self.quantity,
             stl_file=stl_name,
-            color=self.color,
-            material=self.material,
-            spoolman_filament_id=self.spoolman_filament_id,
             filament_id=self.filament_id,
             print_preset_id=self.print_preset_id,
             notes=self.notes,
@@ -441,11 +423,6 @@ class Part(models.Model):
         if estimates:
             PrintTimeEstimate.objects.bulk_create(estimates)
         return copy
-
-    @property
-    def color_display(self) -> str:
-        """Display-friendly color string ('—' if not set)."""
-        return self.color or "—"
 
     @staticmethod
     def printed_quantity_prefetch_lookups(prefix: str = "", *, with_authors: bool = False) -> list[str | Prefetch]:

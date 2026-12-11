@@ -35,12 +35,6 @@ from .hardware import (
     ProjectHardwareDeleteView,
     ProjectHardwareUpdateView,
 )
-from .materials import (
-    MaterialProfileListView,
-    SaveFilamentMappingView,
-    SpoolmanFilamentsAPIView,
-    SpoolmanSpoolsView,
-)
 from .orca_profiles import (
     OrcaFilamentProfileDeleteView,
     OrcaFilamentProfileDetailView,
@@ -146,7 +140,6 @@ __all__ = [
     "HardwarePartDeleteView",
     "HardwarePartListView",
     "HardwarePartUpdateView",
-    "MaterialProfileListView",
     "OrcaFilamentProfileDeleteView",
     "OrcaFilamentProfileDetailView",
     "OrcaFilamentProfileDownloadView",
@@ -217,10 +210,7 @@ __all__ = [
     "RemovePartFromJobView",
     "RunAllQueuesView",
     "RunNextQueueView",
-    "SaveFilamentMappingView",
     "SliceJobStatusView",
-    "SpoolmanFilamentsAPIView",
-    "SpoolmanSpoolsView",
     "StatisticsView",
     "SubProjectCreateView",
     "UploadToPrinterView",

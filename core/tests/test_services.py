@@ -4,7 +4,6 @@ from django.test import TestCase
 
 from core.services.moonraker import MoonrakerClient
 from core.services.orcaslicer import OrcaSlicerAPIClient
-from core.services.spoolman import SpoolmanClient
 
 
 class OrcaSlicerAPIClientTests(TestCase):
@@ -21,18 +20,6 @@ class OrcaSlicerAPIClientTests(TestCase):
     def test_url_helper(self):
         client = OrcaSlicerAPIClient("http://localhost:3000")
         self.assertEqual(client._url("/slice"), "http://localhost:3000/slice")
-
-
-class SpoolmanClientTests(TestCase):
-    """Tests for SpoolmanClient instantiation."""
-
-    def test_init_strips_trailing_slash(self):
-        client = SpoolmanClient("http://localhost:7912/")
-        self.assertEqual(client.base_url, "http://localhost:7912")
-
-    def test_init_no_trailing_slash(self):
-        client = SpoolmanClient("http://localhost:7912")
-        self.assertEqual(client.base_url, "http://localhost:7912")
 
 
 class MoonrakerClientTests(TestCase):

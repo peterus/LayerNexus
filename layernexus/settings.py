@@ -260,10 +260,6 @@ LOGGING = {
 # URL of the orca-slicer-api service (https://github.com/AFKFelix/orca-slicer-api)
 ORCASLICER_API_URL = os.environ.get("ORCASLICER_API_URL", "http://localhost:3000")
 
-# Spoolman
-# URL of the Spoolman instance for filament tracking (https://github.com/Donkie/Spoolman)
-SPOOLMAN_URL = os.environ.get("SPOOLMAN_URL", "")
-
 # Security settings
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_BROWSER_XSS_FILTER = True

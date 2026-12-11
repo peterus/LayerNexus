@@ -150,21 +150,19 @@ class PartFormTests(TestCase):
             data={
                 "name": "A Part",
                 "quantity": 1,
-                "color": "black",
-                "material": "PLA",
             }
         )
         self.assertTrue(form.is_valid())
 
     def test_name_required(self):
-        form = PartForm(data={"name": "", "quantity": 1, "color": "black", "material": "PLA"})
+        form = PartForm(data={"name": "", "quantity": 1})
         self.assertFalse(form.is_valid())
         self.assertIn("name", form.errors)
 
     def test_stl_file_valid(self):
         stl = SimpleUploadedFile("model.stl", b"solid test", content_type="application/sla")
         form = PartForm(
-            data={"name": "Part", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "Part", "quantity": 1},
             files={"stl_file": stl},
         )
         self.assertTrue(form.is_valid())
@@ -172,14 +170,14 @@ class PartFormTests(TestCase):
     def test_stl_file_invalid_extension(self):
         bad = SimpleUploadedFile("model.obj", b"data", content_type="application/octet-stream")
         form = PartForm(
-            data={"name": "Part", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "Part", "quantity": 1},
             files={"stl_file": bad},
         )
         self.assertFalse(form.is_valid())
         self.assertIn("stl_file", form.errors)
 
     def test_quantity_min_1(self):
-        form = PartForm(data={"name": "Part", "quantity": 0, "color": "black", "material": "PLA"})
+        form = PartForm(data={"name": "Part", "quantity": 0})
         self.assertFalse(form.is_valid())
         self.assertIn("quantity", form.errors)
         self.assertEqual(list(PartForm.Meta.fields[:3]), ["name", "project", "quantity"])
@@ -406,7 +404,7 @@ class PartFormFileValidationTests(TestCase):
             content_type="application/sla",
         )
         form = PartForm(
-            data={"name": "Part", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "Part", "quantity": 1},
             files={"stl_file": large_file},
         )
         self.assertFalse(form.is_valid())
@@ -415,7 +413,7 @@ class PartFormFileValidationTests(TestCase):
     def test_stl_mixed_case_extension(self):
         stl = SimpleUploadedFile("model.STL", b"solid test", content_type="application/sla")
         form = PartForm(
-            data={"name": "Part", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "Part", "quantity": 1},
             files={"stl_file": stl},
         )
         self.assertTrue(form.is_valid())
@@ -427,7 +425,7 @@ class PartFormFileValidationTests(TestCase):
             content_type="model/3mf",
         )
         form = PartForm(
-            data={"name": "Part", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "Part", "quantity": 1},
             files={"stl_file": threemf},
         )
         self.assertTrue(form.is_valid())
@@ -435,7 +433,7 @@ class PartFormFileValidationTests(TestCase):
     def test_3mf_mixed_case_extension(self):
         threemf = SimpleUploadedFile("model.3MF", b"PK\x03\x04", content_type="application/octet-stream")
         form = PartForm(
-            data={"name": "Part", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "Part", "quantity": 1},
             files={"stl_file": threemf},
         )
         self.assertTrue(form.is_valid())
@@ -443,7 +441,7 @@ class PartFormFileValidationTests(TestCase):
     def test_3mf_file_name_derivation(self):
         threemf = SimpleUploadedFile("MyModel_v2.3mf", b"PK\x03\x04", content_type="application/octet-stream")
         form = PartForm(
-            data={"name": "", "quantity": 1, "color": "black", "material": "PLA"},
+            data={"name": "", "quantity": 1},
             files={"stl_file": threemf},
         )
         self.assertTrue(form.is_valid())

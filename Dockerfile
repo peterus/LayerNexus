@@ -59,8 +59,7 @@ ENV APP_VERSION=${APP_VERSION}
 # Production-ready defaults — override in docker-compose.yml or .env as needed
 ENV DEBUG=0 \
     ALLOWED_HOSTS=localhost,127.0.0.1 \
-    ORCASLICER_API_URL=http://orcaslicer:3000 \
-    SPOOLMAN_URL=http://spoolman:8000
+    ORCASLICER_API_URL=http://orcaslicer:3000
 
 LABEL org.opencontainers.image.title="LayerNexus" \
       org.opencontainers.image.description="The control center for your 3D print workflow" \

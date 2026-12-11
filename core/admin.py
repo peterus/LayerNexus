@@ -33,7 +33,6 @@ from .models import (
     ProjectDocument,
     ProjectHardware,
     ScheduledQueueStart,
-    SpoolmanFilamentMapping,
 )
 
 
@@ -202,8 +201,8 @@ class ProjectAdmin(_UnfinishedJobDeleteGuardMixin, admin.ModelAdmin):
 
 @admin.register(Part)
 class PartAdmin(_UnfinishedJobDeleteGuardMixin, admin.ModelAdmin):
-    list_display = ("name", "project", "quantity", "color", "material", "created_at")
-    list_filter = ("color", "material")
+    list_display = ("name", "project", "quantity", "filament", "created_at")
+    list_filter = ("filament",)
     search_fields = ("name",)
 
     @staticmethod
@@ -669,18 +668,6 @@ class FilamentAdmin(admin.ModelAdmin):
     list_display = ("name", "color_hex", "orca_filament_profile", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)
-
-
-@admin.register(SpoolmanFilamentMapping)
-class SpoolmanFilamentMappingAdmin(admin.ModelAdmin):
-    list_display = (
-        "spoolman_filament_id",
-        "spoolman_filament_name",
-        "orca_filament_profile",
-        "created_by",
-    )
-    list_filter = ("created_by",)
-    search_fields = ("spoolman_filament_name",)
 
 
 @admin.register(ProjectDocument)

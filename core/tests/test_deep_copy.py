@@ -3,7 +3,7 @@
 Field audit (``Part._meta.concrete_fields``) and the copy decision per field:
 
 * copied: ``name``, ``project`` (set to the target), ``quantity``, ``stl_file`` (new
-  file), ``color``, ``material``, ``spoolman_filament_id``, ``print_preset``,
+  file), ``filament``, ``print_preset``,
   ``estimated_with_preset``, ``notes``, ``filament_used_grams``,
   ``filament_used_meters``, ``estimated_print_time``, ``estimation_status``,
   ``estimation_error``;
@@ -57,9 +57,6 @@ PART_COPIED = {
     "project",
     "quantity",
     "stl_file",
-    "color",
-    "material",
-    "spoolman_filament_id",
     "filament",
     "print_preset",
     "estimated_with_preset",
@@ -117,9 +114,6 @@ class DeepCopyTests(TestCase):
             name="r-part",
             project=self.root,
             quantity=4,
-            color="red",
-            material="PLA",
-            spoolman_filament_id=7,
             filament=self.filament,
             notes="n",
             stl_file=SimpleUploadedFile("r.stl", b"solid r"),

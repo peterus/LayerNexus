@@ -82,17 +82,6 @@ class PartModelTests(TestDataMixin, TestCase):
     def test_str(self):
         self.assertEqual(str(self.part), "Test Part")
 
-    def test_color_display_standard(self):
-        self.assertEqual(self.part.color_display, "red")
-
-    def test_color_display_with_value(self):
-        self.part.color = "Neon Pink"
-        self.assertEqual(self.part.color_display, "Neon Pink")
-
-    def test_color_display_empty(self):
-        self.part.color = ""
-        self.assertEqual(self.part.color_display, "—")
-
     def test_printed_quantity_no_jobs(self):
         self.assertEqual(self.part.printed_quantity, 0)
 

@@ -91,9 +91,9 @@ You never need to run these commands manually.
 
 ---
 
-## Full Stack with Spoolman
+## Full Stack with OrcaSlicer
 
-To run LayerNexus with both OrcaSlicer and Spoolman for filament tracking:
+To run LayerNexus together with OrcaSlicer for slicing:
 
 ```yaml
 services:
@@ -109,7 +109,6 @@ services:
     restart: unless-stopped
     depends_on:
       - orcaslicer
-      - spoolman
 
   orcaslicer:
     image: ghcr.io/afkfelix/orca-slicer-api:latest-orca2.3.1
@@ -119,18 +118,9 @@ services:
       - ./docker/orcaslicer-cli.sh:/usr/local/bin/orcaslicer-cli:ro
     restart: unless-stopped
 
-  spoolman:
-    image: ghcr.io/donkie/spoolman:latest
-    ports:
-      - "7912:8000"
-    volumes:
-      - spoolman_data:/home/app/.local/share/spoolman
-    restart: unless-stopped
-
 volumes:
   layernexus_data:
   layernexus_media:
-  spoolman_data:
 ```
 
 !!! warning "Keep the OrcaSlicer CLI wrapper"
@@ -139,7 +129,7 @@ volumes:
     Copy the script to `docker/orcaslicer-cli.sh` next to your compose file and make it executable (`chmod +x docker/orcaslicer-cli.sh`). If the file is missing, Docker creates an empty directory at the mount path instead, and every slice fails. In that case check `docker compose logs orcaslicer`, add the script, and recreate the container (`docker compose up -d orcaslicer`).
 
 !!! info "Sensible Defaults"
-    The Docker image already sets `ORCASLICER_API_URL=http://orcaslicer:3000` and `SPOOLMAN_URL=http://spoolman:8000` by default. As long as you name your services `orcaslicer` and `spoolman`, no extra configuration is needed.
+    The Docker image already sets `ORCASLICER_API_URL=http://orcaslicer:3000` by default. As long as you name the service `orcaslicer`, no extra configuration is needed.
 
 !!! note "Moonraker"
     Moonraker runs on your 3D printer itself, not as a Docker container alongside LayerNexus. You configure the Moonraker URL (e.g., `http://192.168.1.100:7125`) in the LayerNexus printer profile settings. See [Klipper / Moonraker](../integrations/moonraker.md).
@@ -148,7 +138,7 @@ volumes:
 
 ## Running Without Docker Compose
 
-You can also run LayerNexus with a single `docker run` command, though you won't get OrcaSlicer or Spoolman integration this way:
+You can also run LayerNexus with a single `docker run` command, though you won't get the OrcaSlicer integration this way:
 
 ```bash
 docker run -d \
@@ -163,7 +153,7 @@ docker run -d \
 ```
 
 !!! warning
-    Without the OrcaSlicer and Spoolman containers, slicing and filament tracking will not work. Use Docker Compose for the full experience.
+    Without the OrcaSlicer container, slicing will not work. Use Docker Compose for the full experience.
 
 ---
 
