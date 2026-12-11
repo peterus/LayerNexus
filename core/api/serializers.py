@@ -102,6 +102,14 @@ class PartSerializer(serializers.ModelSerializer):
         required=False,
     )
 
+    def validate_filament(self, value: Filament | None) -> Filament | None:
+        """Reject inactive filaments unless the part already uses that very filament."""
+        if value is not None and not value.is_active:
+            current_pk = self.instance.filament_id if self.instance is not None else None
+            if value.pk != current_pk:
+                raise serializers.ValidationError("This filament is inactive.")
+        return value
+
     class Meta:
         model = Part
         fields = [

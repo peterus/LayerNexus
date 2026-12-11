@@ -1,8 +1,9 @@
 """Filament catalog forms."""
 
 from django import forms
+from django.db import models
 
-from core.models import Filament
+from core.models import Filament, OrcaFilamentProfile
 
 __all__ = ["FilamentForm"]
 
@@ -23,6 +24,19 @@ class FilamentForm(forms.ModelForm):
     class Meta:
         model = Filament
         fields = ["name", "color_hex", "orca_filament_profile", "is_active"]
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """Restrict the Orca profile choices to ones usable for slicing.
+
+        Usable means resolved and instantiable; the instance's current profile always stays
+        selectable so that editing never silently drops it.
+        """
+        super().__init__(*args, **kwargs)
+        usable = models.Q(state=OrcaFilamentProfile.STATE_RESOLVED, instantiation=True)
+        current_pk = self.instance.orca_filament_profile_id if self.instance else None
+        if current_pk is not None:
+            usable |= models.Q(pk=current_pk)
+        self.fields["orca_filament_profile"].queryset = OrcaFilamentProfile.objects.filter(usable)
 
     def clean_color_hex(self) -> str:
         """Strip an optional leading ``#`` and upper-case the value."""

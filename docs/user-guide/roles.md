@@ -35,7 +35,7 @@ All roles can **view** everything (projects, parts, printers, queue). The differ
 | Add/remove printers | ✅ | ✅ | |
 | Upload G-code & start/cancel prints | ✅ | ✅ | |
 | Import OrcaSlicer profiles | ✅ | ✅ | |
-| Manage filament mappings | ✅ | ✅ | |
+| Manage filament catalog | ✅ | ✅ | |
 | Add/remove jobs from the print queue | ✅ | ✅ | ✅ |
 | Manage other users | ✅ | | |
 

@@ -99,7 +99,7 @@ Three Django groups are created automatically:
 | Group | Permissions |
 |---|---|
 | **Admin** | All permissions + `auth.change_user` |
-| **Operator** | `can_manage_printers`, `can_control_printer`, `can_manage_print_queue`, `can_dequeue_job`, `can_manage_orca_profiles`, `can_manage_filament_mappings` |
+| **Operator** | `can_manage_printers`, `can_control_printer`, `can_manage_print_queue`, `can_dequeue_job`, `can_manage_orca_profiles`, `can_manage_filaments` |
 | **Designer** | `can_manage_projects`, `can_manage_print_queue`, `can_dequeue_job` |
 
 ### Permission Mixins
@@ -125,8 +125,8 @@ class PrinterControlMixin(RoleRequiredMixin):
 class OrcaProfileManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_orca_profiles"
 
-class FilamentMappingManageMixin(RoleRequiredMixin):
-    permission_required = "core.can_manage_filament_mappings"
+class FilamentManageMixin(RoleRequiredMixin):
+    permission_required = "core.can_manage_filaments"
 
 class QueueManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_print_queue"

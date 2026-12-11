@@ -17,9 +17,14 @@ Rules (applied in this order, deterministic by ``pk``):
 5. All other parts keep ``filament=None``.
 
 Hex colors are stored upper-case without ``"#"``. Accepted inputs: ``RRGGBB``,
-``#RRGGBB`` and 7 hex digits without ``"#"`` (an ``RRGGBBAA`` value the old view cut
-to 7 characters; the first six are kept). Anything else is stored as ``""``. Names are truncated so that any suffix fits into
-the 255-character unique ``Filament.name``.
+``#RRGGBB``, ``RRGGBBAA`` / ``#RRGGBBAA`` and 7 hex digits without ``"#"`` (an
+``RRGGBBAA`` value the old view cut to 7 characters); for the alpha forms the first
+six digits are kept. Anything else is stored as ``""``. Names are truncated so that
+any suffix fits into the 255-character unique ``Filament.name``.
+
+Reverse: this migration is a no-op when reversed. Rolling back below 0047/0050 loses
+all filament assignments (the Spoolman columns are gone and the created filaments are
+not mapped back), so restore the database backup instead of migrating backwards.
 """
 
 import itertools
@@ -34,20 +39,19 @@ logger = logging.getLogger(__name__)
 NAME_MAX_LENGTH = 255
 UPDATE_CHUNK_SIZE = 500
 HEX_RE = re.compile(r"[0-9A-Fa-f]{6}")
-TRUNCATED_RGBA_RE = re.compile(r"[0-9A-Fa-f]{7}")
+TRUNCATED_RGBA_RE = re.compile(r"[0-9A-Fa-f]{7,8}")
 
 
 def _normalize_hex(value: str | None) -> str:
     """Return ``value`` as upper-case 6-digit hex without ``"#"``, or ``""`` if it is not one.
 
-    ``RRGGBB`` and ``#RRGGBB`` are accepted as is; 7 hex digits without ``"#"`` are a
-    Spoolman ``RRGGBBAA`` value truncated by the old 7-character field, so the
-    first six (the RGB part) are kept.
+    ``RRGGBB`` and ``#RRGGBB`` are accepted as is; 8 hex digits (``RRGGBBAA``, with or
+    without ``"#"``) and 7 hex digits without ``"#"`` (an ``RRGGBBAA`` value truncated by
+    the old 7-character field) keep the first six (the RGB part).
     """
     text = (value or "").strip()
-    if text.startswith("#"):
-        text = text[1:]
-    elif TRUNCATED_RGBA_RE.fullmatch(text):
+    text = text.removeprefix("#")
+    if TRUNCATED_RGBA_RE.fullmatch(text):
         text = text[:6]
     return text.upper() if HEX_RE.fullmatch(text) else ""
 

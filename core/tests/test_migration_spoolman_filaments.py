@@ -206,6 +206,14 @@ class SpoolmanFilamentMigrationTests(TransactionTestCase):
         self.assertEqual(self._filament_of(part).color_hex, "00FF00")
         self.assertEqual(self._filament_of(bad).color_hex, "")
 
+    def test_eight_digit_rgba_hex_keeps_first_six(self) -> None:
+        self.Mapping.objects.create(spoolman_filament_id=1, spoolman_filament_name="P", spoolman_color_hex="ff0000ff")
+        self.Mapping.objects.create(spoolman_filament_id=2, spoolman_filament_name="Q", spoolman_color_hex="#00ff0080")
+        self.Mapping.objects.create(spoolman_filament_id=3, spoolman_filament_name="R", spoolman_color_hex="#00ff008")
+        self._run()
+        hexes = dict(self.Filament.objects.filter(name__in=["P", "Q", "R"]).values_list("name", "color_hex"))
+        self.assertEqual(hexes, {"P": "FF0000", "Q": "00FF00", "R": "00FF00"})
+
     def test_two_parts_same_material_color_share_one_filament(self) -> None:
         first = self._part("A", material="PLA", color="red")
         second = self._part("B", material=" PLA ", color="red ")

@@ -43,7 +43,9 @@ class FilamentViewTests(_RBACTestBase):
 
     def test_operator_can_create_update(self) -> None:
         """Operators can create and edit filaments."""
-        profile = OrcaFilamentProfile.objects.create(name="PETG", orca_name="petg")
+        profile = OrcaFilamentProfile.objects.create(
+            name="PETG", orca_name="petg", state=OrcaFilamentProfile.STATE_RESOLVED, instantiation=True
+        )
         self.client.login(username="operator_user", password="testpass123")
         resp = self.client.post(
             reverse("core:filament_create"),
@@ -116,3 +118,48 @@ class FilamentViewTests(_RBACTestBase):
         resp = self.client.get(reverse("core:filament_list"))
         self.assertContains(resp, f'href="{reverse("core:filament_list")}"')
         self.assertNotContains(resp, 'href="/materials/"')
+
+
+class FilamentFormProfileQuerysetTests(_RBACTestBase):
+    """Only slicing-usable Orca profiles (resolved + instantiable) are offered."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.usable = OrcaFilamentProfile.objects.create(
+            name="Usable", orca_name="usable", state=OrcaFilamentProfile.STATE_RESOLVED, instantiation=True
+        )
+        self.unusable = OrcaFilamentProfile.objects.create(
+            name="Pending", orca_name="pending", state=OrcaFilamentProfile.STATE_PENDING, instantiation=True
+        )
+        self.abstract = OrcaFilamentProfile.objects.create(
+            name="Abstract", orca_name="abstract", state=OrcaFilamentProfile.STATE_RESOLVED, instantiation=False
+        )
+
+    def test_unusable_profiles_not_offered(self) -> None:
+        """A new filament form offers only the usable profile."""
+        from core.forms import FilamentForm
+
+        queryset = FilamentForm().fields["orca_filament_profile"].queryset
+        self.assertEqual(list(queryset), [self.usable])
+
+    def test_unusable_profile_rejected_on_post(self) -> None:
+        """Posting an unusable profile fails validation."""
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(
+            reverse("core:filament_create"),
+            {"name": "X", "orca_filament_profile": self.unusable.pk, "is_active": "on"},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Filament.objects.filter(name="X").exists())
+
+    def test_current_unusable_profile_kept_on_edit(self) -> None:
+        """Editing keeps the instance's current profile selectable even if unusable."""
+        from core.forms import FilamentForm
+
+        fil = Filament.objects.create(name="Old", orca_filament_profile=self.abstract)
+        queryset = FilamentForm(instance=fil).fields["orca_filament_profile"].queryset
+        self.assertEqual(set(queryset), {self.usable, self.abstract})
+        form = FilamentForm(
+            {"name": "Old2", "orca_filament_profile": self.abstract.pk, "is_active": "on"}, instance=fil
+        )
+        self.assertTrue(form.is_valid(), form.errors)

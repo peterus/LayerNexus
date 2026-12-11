@@ -136,6 +136,46 @@ class ApiProjectPartTests(APITestCase):
         self.assertEqual([r["id"] for r in results], [hit.pk])
 
 
+class ApiPartInactiveFilamentTests(APITestCase):
+    """Inactive filaments may only stay on a part, never be newly assigned."""
+
+    def setUp(self) -> None:
+        """Authenticate a manage-capable user and create a project plus filaments."""
+        user = User.objects.create_user("designer2", password="x")
+        user.user_permissions.add(Permission.objects.get(codename="can_manage_projects"))
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=user).key}")
+        preset = OrcaPrintPreset.objects.create(
+            name="P", orca_name="P", state=OrcaPrintPreset.STATE_RESOLVED, instantiation=True
+        )
+        self.project = Project.objects.create(name="Module", default_print_preset=preset)
+        self.inactive = Filament.objects.create(name="Old", is_active=False)
+        self.other_inactive = Filament.objects.create(name="Older", is_active=False)
+
+    def test_create_with_inactive_filament_rejected(self) -> None:
+        """Creating a part with an inactive filament returns 400."""
+        resp = self.client.post(
+            "/api/v1/parts/",
+            {"project": self.project.pk, "name": "G", "filament": self.inactive.pk},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("filament", resp.data)
+
+    def test_update_keeping_current_inactive_filament_allowed(self) -> None:
+        """A part may keep its (now inactive) filament on update."""
+        part = Part.objects.create(project=self.project, name="G", filament=self.inactive)
+        resp = self.client.patch(
+            f"/api/v1/parts/{part.pk}/", {"filament": self.inactive.pk, "notes": "n"}, format="json"
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+
+    def test_update_switching_to_other_inactive_filament_rejected(self) -> None:
+        """Switching to a different inactive filament returns 400."""
+        part = Part.objects.create(project=self.project, name="G", filament=self.inactive)
+        resp = self.client.patch(f"/api/v1/parts/{part.pk}/", {"filament": self.other_inactive.pk}, format="json")
+        self.assertEqual(resp.status_code, 400)
+
+
 class ApiTreeContractTests(APITestCase):
     """The tree contract: parent/quantity on projects, project/quantity on parts."""
 

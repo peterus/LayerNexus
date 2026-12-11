@@ -249,8 +249,8 @@ Send it as a header on every request: `Authorization: Token <key>`.
 | `GET` | `/api/v1/filaments/` | Lookup: filament catalog (valid `filament` values) |
 | `GET` | `/api/v1/print-presets/` | Lookup: instantiable, resolved print presets (valid `print_preset` values) |
 | `GET` | `/api/v1/projects/{id}/requirements/` | Aggregate BOM: `total_parts_count`, `total_filament_grams/meters`, `filament_requirements`, `hardware_requirements`, `total_hardware_cost` |
-| `GET` | `/api/v1/projects/{id}/validate/` | Completeness check → `{ok, issues[]}` (parts missing STL / filament id / estimation error / empty project) |
-| `GET` | `/api/v1/projects/?search=` `/api/v1/parts/?search=` | Full-text search (projects: name/description; parts: name/material) — find existing blocks to copy |
+| `GET` | `/api/v1/projects/{id}/validate/` | Completeness check → `{ok, issues[]}` (parts missing STL / filament / estimation error / empty project) |
+| `GET` | `/api/v1/projects/?search=` `/api/v1/parts/?search=` | Full-text search (projects: name/description; parts: name/filament name) — find existing blocks to copy |
 | `POST` | `/api/v1/projects/{id}/re-estimate/` | Re-queue estimation for every eligible part in the project tree → returns 202 + `{"queued": <count>}` (write → `can_manage_projects`) |
 
 The tree is expressed only by `Project.parent` and `Part.project` — there are no separate
@@ -302,7 +302,7 @@ LayerNexus uses a group-based role system with three built-in roles:
 | Role | Description | Key Permissions |
 |---|---|---|
 | **Admin** | Full access, user management | All permissions + user CRUD |
-| **Operator** | Printer control and queue management | Manage printers, control printers, manage queue, manage OrcaSlicer profiles, manage filament mappings |
+| **Operator** | Printer control and queue management | Manage printers, control printers, manage queue, manage OrcaSlicer profiles, manage the filament catalog |
 | **Designer** | Project and part management | Manage projects/parts, manage print queue |
 
 The first user to register is automatically assigned the **Admin** role. Subsequent self-registered users receive the **Designer** role. Admins can change user roles via the User Management section.
