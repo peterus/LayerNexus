@@ -7,7 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core.models import Part, Project
+from core.models import Filament, OrcaFilamentProfile, Part, Project
 
 
 class ApiRequirementsTests(APITestCase):
@@ -22,12 +22,12 @@ class ApiRequirementsTests(APITestCase):
     def test_requirements_aggregate_keys(self) -> None:
         """GET /projects/{id}/requirements/ returns the JSON-safe aggregate payload."""
         project = Project.objects.create(name="Assembly")
+        filament = Filament.objects.create(name="Red PLA", color_hex="ff0000")
         Part.objects.create(
             project=project,
             quantity=2,
             name="Gear",
-            spoolman_filament_id=7,
-            material="PLA",
+            filament=filament,
             filament_used_grams=10.0,
             filament_used_meters=3.0,
             estimation_status=Part.ESTIMATION_SUCCESS,
@@ -42,9 +42,29 @@ class ApiRequirementsTests(APITestCase):
         # Nested model objects must be sanitised to JSON-safe id/name dicts.
         self.assertEqual(len(data["filament_requirements"]), 1)
         fil = data["filament_requirements"][0]
-        self.assertEqual(fil["filament_id"], 7)
+        self.assertEqual(fil["filament_id"], filament.pk)
+        self.assertEqual(fil["filament_name"], "Red PLA")
+        self.assertEqual(fil["colors"], ["FF0000"])
         self.assertTrue(all(set(p) >= {"id", "name"} for p in fil["parts"]))
         self.assertIn("hardware_requirements", data)
+
+    def test_requirements_group_by_filament(self) -> None:
+        """Parts are grouped by catalog filament; parts without one form a separate group."""
+        project = Project.objects.create(name="Assembly")
+        profile = OrcaFilamentProfile.objects.create(name="PETG", settings={"filament_type": ["PETG"]})
+        petg = Filament.objects.create(name="PETG red", color_hex="ff0000", orca_filament_profile=profile)
+        pla = Filament.objects.create(name="PLA", color_hex="")
+        for name, filament in (("a", petg), ("b", petg), ("c", pla), ("d", None)):
+            Part.objects.create(project=project, quantity=1, name=name, filament=filament, filament_used_grams=2.0)
+        rows = {r["filament_name"]: r for r in project.filament_requirements()}
+        self.assertEqual(set(rows), {"PETG red", "PLA", "—"})
+        self.assertEqual(rows["PETG red"]["total_grams"], 4.0)
+        self.assertEqual(rows["PETG red"]["material"], "PETG")
+        self.assertEqual(rows["PETG red"]["colors"], ["FF0000"])
+        self.assertEqual(rows["PLA"]["colors"], [])
+        self.assertEqual(rows["PLA"]["material"], "—")
+        self.assertIsNone(rows["—"]["filament_id"])
+        self.assertEqual(project.filament_requirements()[-1]["filament_id"], None)
 
     def test_requirements_has_no_variant_progress(self) -> None:
         """The old per-variant progress is gone from the payload."""

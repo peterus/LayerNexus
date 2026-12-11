@@ -90,14 +90,30 @@ class StatisticsViewTests(TestDataMixin, TestCase):
         self.assertEqual(r.context["total_parts"], 8)
 
     def test_material_breakdown_from_parts(self):
-        """material_breakdown groups all parts by material with count and summed quantity."""
-        Part.objects.create(name="PLA 2", project=self.other_project, quantity=2, material="PLA")
-        Part.objects.create(name="PETG 1", project=self.other_project, quantity=7, material="PETG")
-        self.other_part.material = "PETG"
-        self.other_part.save()
+        """material_breakdown groups parts by the material of their filament's Orca profile."""
+        from core.models import Filament, OrcaFilamentProfile
+
+        pla = Filament.objects.create(
+            name="PLA",
+            orca_filament_profile=OrcaFilamentProfile.objects.create(name="a", settings={"filament_type": ["PLA"]}),
+        )
+        pla2 = Filament.objects.create(
+            name="PLA 2",
+            orca_filament_profile=OrcaFilamentProfile.objects.create(name="b", settings={"filament_type": ["PLA"]}),
+        )
+        petg = Filament.objects.create(
+            name="PETG",
+            orca_filament_profile=OrcaFilamentProfile.objects.create(name="c", settings={"filament_type": ["PETG"]}),
+        )
+        Part.objects.all().update(filament=None)
+        Part.objects.create(name="PLA 1", project=self.other_project, quantity=2, filament=pla)
+        Part.objects.create(name="PLA 2", project=self.other_project, quantity=3, filament=pla2)
+        Part.objects.create(name="PETG 1", project=self.other_project, quantity=7, filament=petg)
+        unassigned = Part.objects.filter(filament__isnull=True)
+        none_count, none_qty = unassigned.count(), sum(p.quantity for p in unassigned)
         r = self.client.get(reverse("core:statistics"))
         breakdown = {row["material"]: (row["count"], row["total_qty"]) for row in r.context["material_breakdown"]}
-        self.assertEqual(breakdown, {"PLA": (2, 5), "PETG": (2, 8)})
+        self.assertEqual(breakdown, {"PLA": (2, 5), "PETG": (1, 7), "—": (none_count, none_qty)})
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])

@@ -10,9 +10,9 @@ from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.models import CheckConstraint, Exists, OuterRef, Prefetch, Q, QuerySet, prefetch_related_objects
 
+from core.models.filaments import Filament
 from core.models.file_copy import CopiedFiles, duplicate_field_file
 from core.models.parts import Part
-from core.models.spoolman import SpoolmanFilamentMapping
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -762,7 +762,7 @@ class Project(models.Model):
         """Per-filament-type breakdown of total and remaining filament needs.
 
         Groups parts (including those from sub-projects, scaled by the sub-project
-        quantities) by ``spoolman_filament_id`` and calculates how much filament
+        quantities) by ``filament`` and calculates how much filament
         is needed in total and how much is still remaining (``needed − printed``
         per part, from :meth:`build_progress`).
 
@@ -776,46 +776,36 @@ class Project(models.Model):
         buckets: dict[Optional[int], list[tuple[Part, int, int]]] = defaultdict(list)
         for row in self.build_progress()["parts"]:
             part = row["part"]
-            buckets[part.spoolman_filament_id].append((part, row["needed"], row["remaining"]))
+            buckets[part.filament_id].append((part, row["needed"], row["remaining"]))
 
-        # Resolve filament names from SpoolmanFilamentMapping
-        filament_ids = [fid for fid in buckets if fid is not None]
-        mapping_lookup: dict[int, SpoolmanFilamentMapping] = {}
-        if filament_ids:
-            for m in SpoolmanFilamentMapping.objects.filter(
-                spoolman_filament_id__in=filament_ids,
-            ):
-                mapping_lookup[m.spoolman_filament_id] = m
+        # Resolve the catalog filaments of all buckets in one query.
+        filaments = {
+            f.pk: f
+            for f in Filament.objects.filter(pk__in=[fid for fid in buckets if fid is not None]).select_related(
+                "orca_filament_profile"
+            )
+        }
 
         results = []
         for filament_id, pm_list in buckets.items():
-            mapping = mapping_lookup.get(filament_id) if filament_id else None
-            filament_name = ""
-            if mapping and mapping.spoolman_filament_name:
-                filament_name = mapping.spoolman_filament_name
+            filament = filaments.get(filament_id) if filament_id else None
+            filament_name = filament.name if filament else "—"
 
             total_g = sum((p.filament_used_grams or 0) * needed for p, needed, _r in pm_list)
             total_m = sum((p.filament_used_meters or 0) * needed for p, needed, _r in pm_list)
             remaining_g = sum((p.filament_used_grams or 0) * remaining for p, _n, remaining in pm_list)
             remaining_m = sum((p.filament_used_meters or 0) * remaining for p, _n, remaining in pm_list)
 
-            # Collect material from parts and color from mapping (single source of truth)
             parts = [p for p, _n, _r in pm_list]
-            materials = sorted({p.material for p in parts if p.material})
-
-            # Prefer the cached Spoolman color from the mapping over stale Part.color snapshots
-            if mapping and mapping.spoolman_color_hex:
-                colors = [mapping.spoolman_color_hex]
-            else:
-                # Fallback: deduplicate from parts (e.g. manually assigned colors)
-                colors = sorted({p.color for p in parts if p.color})
+            material = filament.material if filament else ""
+            colors = [filament.css_hex.lstrip("#")] if filament and filament.css_hex else []
 
             results.append(
                 {
                     "filament_id": filament_id,
                     "filament_name": filament_name,
                     "colors": colors,
-                    "material": ", ".join(materials) if materials else "—",
+                    "material": material or "—",
                     "total_grams": round(total_g, 1),
                     "total_meters": round(total_m, 2),
                     "remaining_grams": round(remaining_g, 1),
@@ -825,14 +815,8 @@ class Project(models.Model):
                 }
             )
 
-        # Sort: filaments with names first, then unnamed, then unassigned
-        results.sort(
-            key=lambda r: (
-                r["filament_id"] is None,
-                not r["filament_name"],
-                r["filament_name"],
-            )
-        )
+        # Sort: named filaments alphabetically, the unassigned group last
+        results.sort(key=lambda r: (r["filament_id"] is None, r["filament_name"]))
         return results
 
     # ------------------------------------------------------------------

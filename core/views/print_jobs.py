@@ -32,7 +32,7 @@ from core.models import (
     Project,
     SpoolmanFilamentMapping,
 )
-from core.services.filament_display import filament_badges, filament_label, mapping_lookup
+from core.services.filament_display import filament_badges
 from core.services.queue import QUEUE_EXECUTION_ORDER
 from core.services.slicing_worker import _start_orcaslicer_worker
 
@@ -40,6 +40,12 @@ logger = logging.getLogger(__name__)
 
 # Plain ASCII digits, bounded so int() and the SQLite integer binding cannot overflow.
 _PK_RE = re.compile(r"[0-9]{1,18}")
+
+
+def _spoolman_label(filament_id: int, mapping_name: str | None, material: str | None) -> str:
+    """Return the legacy Spoolman label: mapping name, else material, else ``Filament #id``."""
+    return mapping_name or material or f"Filament #{filament_id}"
+
 
 __all__ = [
     "PrintJobListView",
@@ -185,7 +191,7 @@ class PrintJobListView(LoginRequiredMixin, ListView):
         queryset = (
             PrintJob.objects.with_display_status()
             .select_related("machine_profile")
-            .prefetch_related("job_parts__part", "plates")
+            .prefetch_related("job_parts__part__filament", "plates")
         )
         # Join filters go through ``pk__in`` subqueries: no row fan-out, so no ``distinct()``
         # (which would make the database compute the display-status subqueries for every row).
@@ -227,11 +233,14 @@ class PrintJobListView(LoginRequiredMixin, ListView):
                 has_none = True
             elif not materials.get(filament_id):
                 materials[filament_id] = material
-        mappings = mapping_lookup(set(materials))
+        mappings = {
+            m.spoolman_filament_id: m
+            for m in SpoolmanFilamentMapping.objects.filter(spoolman_filament_id__in=set(materials))
+        }
         options = [
             {
                 "value": str(filament_id),
-                "label": filament_label(
+                "label": _spoolman_label(
                     filament_id,
                     mappings[filament_id].spoolman_filament_name if filament_id in mappings else "",
                     material,
@@ -246,14 +255,9 @@ class PrintJobListView(LoginRequiredMixin, ListView):
 
     @staticmethod
     def _attach_filament_badges(jobs: Iterable[PrintJob]) -> None:
-        """Set ``filament_badges`` on each job using one mapping query (parts are already prefetched)."""
-        jobs = list(jobs)
-        ids = {
-            jp.part.spoolman_filament_id for job in jobs for jp in job.job_parts.all() if jp.part.spoolman_filament_id
-        }
-        mappings = mapping_lookup(ids)
+        """Set ``filament_badges`` on each job (parts and their filaments are already prefetched)."""
         for job in jobs:
-            job.filament_badges = filament_badges([jp.part for jp in job.job_parts.all()], mappings)
+            job.filament_badges = filament_badges([jp.part for jp in job.job_parts.all()])
 
     @staticmethod
     def _querystring(filters: dict[str, str | list[str]]) -> str:
@@ -802,7 +806,7 @@ class CreateJobsFromProjectView(RoleRequiredMixin, View):
                 mapping = SpoolmanFilamentMapping.objects.filter(
                     spoolman_filament_id=filament_id,
                 ).first()
-                filament_name = filament_label(
+                filament_name = _spoolman_label(
                     filament_id,
                     mapping.spoolman_filament_name if mapping else "",
                     next((p.material for p, _ in group_parts if p.material), None),

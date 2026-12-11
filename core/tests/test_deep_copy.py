@@ -35,6 +35,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from core.models import (
+    Filament,
     FileVersion,
     HardwarePart,
     HardwareShoppingItem,
@@ -59,6 +60,7 @@ PART_COPIED = {
     "color",
     "material",
     "spoolman_filament_id",
+    "filament",
     "print_preset",
     "estimated_with_preset",
     "notes",
@@ -110,6 +112,7 @@ class DeepCopyTests(TestCase):
         )
         self.sub = Project.objects.create(name="S", parent=self.root, quantity=2)
         self.leaf = Project.objects.create(name="T", parent=self.sub, quantity=3)
+        self.filament = Filament.objects.create(name="Shared PLA", color_hex="00FF00")
         self.part_r = Part.objects.create(
             name="r-part",
             project=self.root,
@@ -117,6 +120,7 @@ class DeepCopyTests(TestCase):
             color="red",
             material="PLA",
             spoolman_filament_id=7,
+            filament=self.filament,
             notes="n",
             stl_file=SimpleUploadedFile("r.stl", b"solid r"),
             filament_used_grams=12.5,
@@ -164,6 +168,13 @@ class DeepCopyTests(TestCase):
         self.assertEqual(self.part_r.name, "r-part")
         self.assertEqual(self.sub.subprojects.get(), self.leaf)
         self.assertEqual(new_sub.parts.get().print_preset, self.preset_b)
+
+    def test_copy_keeps_filament_reference(self) -> None:
+        """A copied part points to the same Filament row; the catalog is not duplicated."""
+        before = Filament.objects.count()
+        copy = self.root.deep_copy(parent=None, created_by=self.user)
+        self.assertEqual(copy.parts.get().filament_id, self.filament.pk)
+        self.assertEqual(Filament.objects.count(), before)
 
     def test_deep_copy_duplicates_files(self) -> None:
         copy = self.root.deep_copy(parent=None)

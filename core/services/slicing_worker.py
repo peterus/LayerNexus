@@ -19,7 +19,6 @@ from core.models import (
     PrintJobPart,
     PrintJobPlate,
     PrintJobPlatePart,
-    SpoolmanFilamentMapping,
 )
 from core.services.gcode_objects import PlateCopyShare, assign_plate_objects, parse_gcode_object_ids
 from core.services.orcaslicer import MultiPlateSliceResult, OrcaSlicerAPIClient, OrcaSlicerError
@@ -307,7 +306,7 @@ def _estimate_part_in_background(part_pk: int) -> None:
     # Stub so the failure handlers can record an error even if loading the part itself fails.
     part = Part(pk=part_pk)
     try:
-        part = Part.objects.select_related("print_preset", "project").get(pk=part_pk)
+        part = Part.objects.select_related("print_preset", "project", "filament__orca_filament_profile").get(pk=part_pk)
 
         if not part.stl_file:
             logger.debug("estimate_part(%s): no model file, skipping", part_pk)
@@ -327,18 +326,8 @@ def _estimate_part_in_background(part_pk: int) -> None:
             logger.warning("estimate_part(%s): no compatible machine profile found", part_pk)
             return
 
-        # Resolve filament profile from Spoolman mapping
-        filament_profile = None
-        if part.spoolman_filament_id:
-            mapping = (
-                SpoolmanFilamentMapping.objects.filter(
-                    spoolman_filament_id=part.spoolman_filament_id,
-                )
-                .select_related("orca_filament_profile")
-                .first()
-            )
-            if mapping and mapping.orca_filament_profile:
-                filament_profile = mapping.orca_filament_profile
+        # Resolve filament profile from the part's catalog filament
+        filament_profile = part.filament.orca_filament_profile if part.filament else None
 
         # Build 3MF with single copy (or use uploaded 3MF directly)
         if part.is_3mf:
@@ -478,7 +467,9 @@ def _slice_job_in_background(job_pk: int) -> None:
         job = PrintJob.objects.prefetch_related("job_parts__part").get(pk=job_pk)
 
         # Deterministic bundle order: the plate parts map object IDs back by position.
-        job_parts = list(job.job_parts.select_related("part__print_preset").order_by("pk"))
+        job_parts = list(
+            job.job_parts.select_related("part__print_preset", "part__filament__orca_filament_profile").order_by("pk")
+        )
 
         # Build 3MF bundle from job parts
         stl_list = [(jp.part.stl_file.path, jp.quantity) for jp in job_parts]
@@ -487,17 +478,7 @@ def _slice_job_in_background(job_pk: int) -> None:
         # Resolve profiles
         machine_profile = job.machine_profile
         first_part = job_parts[0].part
-        filament_profile = None
-        if first_part.spoolman_filament_id:
-            mapping = (
-                SpoolmanFilamentMapping.objects.filter(
-                    spoolman_filament_id=first_part.spoolman_filament_id,
-                )
-                .select_related("orca_filament_profile")
-                .first()
-            )
-            if mapping and mapping.orca_filament_profile:
-                filament_profile = mapping.orca_filament_profile
+        filament_profile = first_part.filament.orca_filament_profile if first_part.filament else None
 
         # The resolved preset is pinned on the job at creation; slice with it.
         # Legacy jobs created before pinning have a NULL preset — fall back to the first

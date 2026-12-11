@@ -5,8 +5,8 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from core.models import Part, PrintJob, PrintJobPart, PrintJobPlate, SpoolmanFilamentMapping
-from core.services.filament_display import filament_label, safe_hex
+from core.models import Filament, Part, PrintJob, PrintJobPart, PrintJobPlate, SpoolmanFilamentMapping
+from core.services.filament_display import filament_badges, filament_label, safe_hex
 from core.tests.mixins import TestDataMixin, complete_plate
 
 
@@ -21,10 +21,18 @@ class FilamentDisplayHelperTests(TestCase):
         for value in ("", "red", "#fff", "ff00zz", "#ff0000;background:url(x)", "ff00001", None):
             self.assertEqual(safe_hex(value), "", value)
 
-    def test_filament_label_priority(self):
-        self.assertEqual(filament_label(5, "Prusament Galaxy", "PLA"), "Prusament Galaxy")
-        self.assertEqual(filament_label(5, "", "PLA"), "PLA")
-        self.assertEqual(filament_label(5, "", ""), "Filament #5")
+    def test_safe_hex_rejects_non_hex(self):
+        for value in ("red", "#12345", "12345g", "#1234567", "javascript:x"):
+            self.assertEqual(safe_hex(value), "", value)
+
+    def test_filament_label_is_name_or_empty(self):
+        self.assertEqual(filament_label(Filament(name="Galaxy Black PLA")), "Galaxy Black PLA")
+        self.assertEqual(filament_label(None), "")
+
+    def test_filament_badges_skips_parts_without_filament(self):
+        filament = Filament.objects.create(name="Red", color_hex="ff0000")
+        badges = filament_badges([Part(name="a", filament=filament), Part(name="b"), Part(name="c", filament=filament)])
+        self.assertEqual(badges, [{"label": "Red", "hex": "#FF0000"}])
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
@@ -41,11 +49,25 @@ class PrintJobListFilamentTests(TestDataMixin, TestCase):
         SpoolmanFilamentMapping.objects.create(
             spoolman_filament_id=2, spoolman_filament_name="Signal Red PETG", spoolman_color_hex="ff0000"
         )
+        self.fil_a = Filament.objects.create(name="Galaxy Black PLA", color_hex="112233")
+        self.fil_b = Filament.objects.create(name="Signal Red PETG", color_hex="ff0000")
         self.part_a = Part.objects.create(
-            project=self.project, quantity=1, name="PA", material="PLA", color="black", spoolman_filament_id=1
+            project=self.project,
+            quantity=1,
+            name="PA",
+            material="PLA",
+            color="black",
+            spoolman_filament_id=1,
+            filament=self.fil_a,
         )
         self.part_b = Part.objects.create(
-            project=self.project, quantity=1, name="PB", material="PETG", color="red", spoolman_filament_id=2
+            project=self.project,
+            quantity=1,
+            name="PB",
+            material="PETG",
+            color="red",
+            spoolman_filament_id=2,
+            filament=self.fil_b,
         )
         self.part_none = Part.objects.create(
             project=self.project, quantity=1, name="PN", material="ABS", color="#abcdef"
@@ -70,7 +92,7 @@ class PrintJobListFilamentTests(TestDataMixin, TestCase):
         self.assertContains(resp, "Galaxy Black PLA")
         self.assertContains(resp, "Signal Red PETG")
         self.assertContains(resp, "--swatch: #112233")
-        self.assertContains(resp, "--swatch: #ff0000")
+        self.assertContains(resp, "--swatch: #FF0000")
 
     def test_multiple_filaments_multiple_badges(self):
         job = next(j for j in self._jobs() if j.pk == self.job_mixed.pk)
@@ -78,24 +100,15 @@ class PrintJobListFilamentTests(TestDataMixin, TestCase):
 
     def test_duplicate_filament_in_job_shown_once(self):
         other = Part.objects.create(
-            project=self.project, quantity=1, name="PA2", material="PLA", spoolman_filament_id=1
+            project=self.project, quantity=1, name="PA2", material="PLA", spoolman_filament_id=1, filament=self.fil_a
         )
         PrintJobPart.objects.create(print_job=self.job_a, part=other)
         job = next(j for j in self._jobs() if j.pk == self.job_a.pk)
         self.assertEqual(len(job.filament_badges), 1)
 
-    def test_unmapped_part_uses_material_and_part_color(self):
+    def test_part_without_filament_has_no_badge(self):
         job = next(j for j in self._jobs() if j.pk == self.job_none.pk)
-        self.assertEqual(job.filament_badges, [{"label": "ABS", "hex": "#abcdef"}])
-
-    def test_unmapped_parts_same_material_different_text_color_distinguishable(self):
-        red = Part.objects.create(project=self.project, quantity=1, name="R", material="PLA", color="red")
-        blue = Part.objects.create(project=self.project, quantity=1, name="B", material="PLA", color="blue")
-        job = PrintJob.objects.create(name="Colours")
-        PrintJobPart.objects.create(print_job=job, part=red)
-        PrintJobPart.objects.create(print_job=job, part=blue)
-        found = next(j for j in self._jobs() if j.pk == job.pk)
-        self.assertEqual([b["label"] for b in found.filament_badges], ["PLA · blue", "PLA · red"])
+        self.assertEqual(job.filament_badges, [])
 
     def test_badges_sorted_by_label_regardless_of_part_order(self):
         job = PrintJob.objects.create(name="Reverse")
@@ -105,9 +118,7 @@ class PrintJobListFilamentTests(TestDataMixin, TestCase):
         self.assertEqual([b["label"] for b in found.filament_badges], ["Galaxy Black PLA", "Signal Red PETG"])
 
     def test_invalid_hex_not_rendered(self):
-        mapping = SpoolmanFilamentMapping.objects.get(spoolman_filament_id=1)
-        mapping.spoolman_color_hex = "red;background:url(x)"
-        mapping.save()
+        Filament.objects.filter(pk=self.fil_a.pk).update(color_hex="red;background:url(x)")
         resp = self.client.get(self.url)
         self.assertNotContains(resp, "background:url")
         self.assertNotContains(resp, "--swatch: red")

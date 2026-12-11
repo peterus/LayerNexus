@@ -416,6 +416,7 @@ class Part(models.Model):
             color=self.color,
             material=self.material,
             spoolman_filament_id=self.spoolman_filament_id,
+            filament_id=self.filament_id,
             print_preset_id=self.print_preset_id,
             notes=self.notes,
             filament_used_grams=None if missing_file else self.filament_used_grams,

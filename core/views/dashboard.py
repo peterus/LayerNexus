@@ -15,6 +15,7 @@ from django.views.generic import TemplateView
 
 from core.mixins import AdminRequiredMixin
 from core.models import (
+    OrcaFilamentProfile,
     Part,
     PrinterProfile,
     PrintJob,
@@ -272,11 +273,26 @@ class StatisticsView(LoginRequiredMixin, TemplateView):
         context["total_print_time"] = total_seconds
 
         # Material breakdown over all parts
-        context["material_breakdown"] = (
-            Part.objects.values("material")
-            .annotate(count=Count("pk"), total_qty=Sum("quantity"))
-            .order_by("-total_qty")
+        profile_ids = set(
+            Part.objects.exclude(filament__orca_filament_profile__isnull=True).values_list(
+                "filament__orca_filament_profile", flat=True
+            )
         )
+        profile_material = {
+            profile.pk: profile.first_filament_type or ""
+            for profile in OrcaFilamentProfile.objects.filter(pk__in=profile_ids)
+        }
+        by_material: dict[str, dict[str, int | str]] = {}
+        for row in (
+            Part.objects.values("filament__orca_filament_profile")
+            .annotate(count=Count("pk"), total_qty=Sum("quantity"))
+            .order_by()
+        ):
+            material = profile_material.get(row["filament__orca_filament_profile"]) or "—"
+            entry = by_material.setdefault(material, {"material": material, "count": 0, "total_qty": 0})
+            entry["count"] += row["count"]
+            entry["total_qty"] += row["total_qty"] or 0
+        context["material_breakdown"] = sorted(by_material.values(), key=lambda e: -e["total_qty"])
 
         # Jobs per status
         labels = dict(PrintJob.DISPLAY_CHOICES)
