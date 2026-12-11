@@ -8,6 +8,7 @@ from .auth import (
 from .documents import (
     ProjectDocumentForm,
 )
+from .filaments import FilamentForm
 from .hardware import (
     HardwarePartForm,
     ProjectHardwareForm,
@@ -46,6 +47,7 @@ from .queue import (
 )
 
 __all__ = [
+    "FilamentForm",
     "AddExistingPartForm",
     "AddExistingSubprojectForm",
     "AddPartToJobForm",

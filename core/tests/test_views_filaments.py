@@ -1,0 +1,118 @@
+"""Tests for the filament catalog pages (list/create/update/delete)."""
+
+from django.test import override_settings
+from django.urls import reverse
+
+from core.models import Filament, OrcaFilamentProfile, Part
+from core.tests.mixins import _RBACTestBase
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class FilamentViewTests(_RBACTestBase):
+    """RBAC, CRUD and delete-protection of the filament catalog views."""
+
+    def test_list_visible_to_designer_without_edit_buttons(self) -> None:
+        """Designers see the list but no create/edit/delete controls."""
+        Filament.objects.create(name="Prusament PETG", color_hex="F72323")
+        self.client.login(username="designer_user", password="testpass123")
+        resp = self.client.get(reverse("core:filament_list"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Prusament PETG")
+        self.assertNotContains(resp, reverse("core:filament_create"))
+
+    def test_list_shows_buttons_and_part_count_for_operator(self) -> None:
+        """Operators get the controls; the part count is annotated."""
+        fil = Filament.objects.create(name="Red PLA", color_hex="ff0000")
+        Part.objects.create(name="P1", project=self.project, quantity=1, filament=fil)
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.get(reverse("core:filament_list"))
+        self.assertContains(resp, reverse("core:filament_create"))
+        self.assertContains(resp, reverse("core:filament_update", args=[fil.pk]))
+        self.assertEqual(resp.context["filaments"][0].part_count, 1)
+
+    def test_list_requires_login(self) -> None:
+        """Anonymous users are redirected to login."""
+        self.assertEqual(self.client.get(reverse("core:filament_list")).status_code, 302)
+
+    def test_designer_cannot_create_403(self) -> None:
+        """Designers cannot create filaments."""
+        self.client.login(username="designer_user", password="testpass123")
+        resp = self.client.post(reverse("core:filament_create"), {"name": "X", "is_active": "on"})
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(Filament.objects.exists())
+
+    def test_operator_can_create_update(self) -> None:
+        """Operators can create and edit filaments."""
+        profile = OrcaFilamentProfile.objects.create(name="PETG", orca_name="petg")
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(
+            reverse("core:filament_create"),
+            {"name": "Blue PETG", "color_hex": "0000ff", "orca_filament_profile": profile.pk, "is_active": "on"},
+        )
+        self.assertRedirects(resp, reverse("core:filament_list"))
+        fil = Filament.objects.get(name="Blue PETG")
+        self.assertEqual(fil.color_hex, "0000FF")
+        self.assertEqual(fil.orca_filament_profile, profile)
+        resp = self.client.post(reverse("core:filament_update", args=[fil.pk]), {"name": "Navy PETG"})
+        self.assertRedirects(resp, reverse("core:filament_list"))
+        fil.refresh_from_db()
+        self.assertEqual(fil.name, "Navy PETG")
+        self.assertFalse(fil.is_active)
+
+    def test_color_hex_with_hash_is_normalized(self) -> None:
+        """A leading '#' is accepted and stripped; value is stored upper-case."""
+        self.client.login(username="operator_user", password="testpass123")
+        self.client.post(reverse("core:filament_create"), {"name": "Hash", "color_hex": "#f72323", "is_active": "on"})
+        self.assertEqual(Filament.objects.get(name="Hash").color_hex, "F72323")
+
+    def test_invalid_color_hex_rejected(self) -> None:
+        """Garbage colors are rejected with a form error."""
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(
+            reverse("core:filament_create"), {"name": "Bad", "color_hex": "red;x", "is_active": "on"}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("color_hex", resp.context["form"].errors)
+        self.assertFalse(Filament.objects.exists())
+
+    def test_delete_unused_filament(self) -> None:
+        """An unused filament can be deleted."""
+        fil = Filament.objects.create(name="Gone")
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(reverse("core:filament_delete", args=[fil.pk]))
+        self.assertRedirects(resp, reverse("core:filament_list"))
+        self.assertFalse(Filament.objects.filter(pk=fil.pk).exists())
+
+    def test_designer_cannot_delete(self) -> None:
+        """Designers cannot delete filaments."""
+        fil = Filament.objects.create(name="Keep")
+        self.client.login(username="designer_user", password="testpass123")
+        resp = self.client.post(reverse("core:filament_delete", args=[fil.pk]))
+        self.assertEqual(resp.status_code, 403)
+        self.assertTrue(Filament.objects.filter(pk=fil.pk).exists())
+
+    def test_delete_used_filament_shows_error_and_keeps_it(self) -> None:
+        """Deleting a filament used by parts is blocked at delete time (PROTECT)."""
+        fil = Filament.objects.create(name="Used")
+        Part.objects.create(name="P1", project=self.project, quantity=1, filament=fil)
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(reverse("core:filament_delete", args=[fil.pk]), follow=True)
+        self.assertRedirects(resp, reverse("core:filament_list"))
+        self.assertTrue(Filament.objects.filter(pk=fil.pk).exists())
+        msgs = [str(m) for m in resp.context["messages"]]
+        self.assertTrue(any("1 part" in m and "deactivate" in m for m in msgs), msgs)
+
+    def test_delete_confirm_page_warns_when_used(self) -> None:
+        """The confirm page for a used filament shows a warning instead of the form."""
+        fil = Filament.objects.create(name="Used")
+        Part.objects.create(name="P1", project=self.project, quantity=1, filament=fil)
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.get(reverse("core:filament_delete", args=[fil.pk]))
+        self.assertContains(resp, "Cannot delete")
+
+    def test_nav_links_filaments(self) -> None:
+        """The nav has a Filaments entry and no Spoolman materials entry."""
+        self.client.login(username="designer_user", password="testpass123")
+        resp = self.client.get(reverse("core:filament_list"))
+        self.assertContains(resp, f'href="{reverse("core:filament_list")}"')
+        self.assertNotContains(resp, "Materials (Spoolman)")

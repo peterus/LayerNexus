@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ filament.name }} — {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'core:filament_list' %}">Filaments</a></li>
+    <li class="breadcrumb-item active">Delete</li>
+  </ol>
+</nav>
+
+{% if used_in_count > 0 %}
+<div class="alert alert-danger d-flex align-items-start" role="alert">
+  <i class="bi bi-x-circle-fill me-2 mt-1 flex-shrink-0"></i>
+  <div>
+    <strong>Cannot delete this filament.</strong>
+    It is used by {{ used_in_count }} part{{ used_in_count|pluralize }}. Deactivate it instead of deleting.
+  </div>
+</div>
+<a href="{% url 'core:filament_list' %}" class="btn btn-outline-secondary">
+  <i class="bi bi-arrow-left me-1"></i>Back to Filaments
+</a>
+{% else %}
+{% url 'core:filament_list' as cancel %}
+{% include "core/includes/_confirm_delete.html" with object_name=filament.name object_type="Filament" cancel_url=cancel warning_message="This will permanently delete this filament from the catalog. This action cannot be undone." delete_label="Delete Filament" %}
+{% endif %}
+{% endblock %}

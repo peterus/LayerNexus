@@ -20,6 +20,12 @@ from .documents import (
     ProjectDocumentDeleteView,
     ProjectDocumentDownloadView,
 )
+from .filaments import (
+    FilamentCreateView,
+    FilamentDeleteView,
+    FilamentListView,
+    FilamentUpdateView,
+)
 from .hardware import (
     HardwarePartCreateView,
     HardwarePartDeleteView,
@@ -122,6 +128,10 @@ from .shopping import (
 )
 
 __all__ = [
+    "FilamentCreateView",
+    "FilamentDeleteView",
+    "FilamentListView",
+    "FilamentUpdateView",
     "AddPartToJobView",
     "AdminDashboardView",
     "ApiTokenView",
