@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -268,11 +269,21 @@ class Part(models.Model):
         Args:
             queued: Mark the part ``pending`` for the background worker instead of ``none``.
         """
-        Part.objects.filter(pk=self.pk).update(
+        self.clear_estimates([self.pk], queued=queued)
+
+    @classmethod
+    def clear_estimates(cls, pks: Iterable[int], *, queued: bool = False) -> None:
+        """Discard the stored estimate and its provenance for many parts in one query.
+
+        Args:
+            pks: Primary keys of the parts to reset.
+            queued: Mark the parts ``pending`` for the background worker instead of ``none``.
+        """
+        cls.objects.filter(pk__in=list(pks)).update(
             filament_used_grams=None,
             filament_used_meters=None,
             estimated_print_time=None,
-            estimation_status=self.ESTIMATION_PENDING if queued else self.ESTIMATION_NONE,
+            estimation_status=cls.ESTIMATION_PENDING if queued else cls.ESTIMATION_NONE,
             estimation_error="",
             estimated_with_preset=None,
         )

@@ -44,9 +44,13 @@ class FilamentForm(forms.ModelForm):
         return value.removeprefix("#").upper()
 
     def clean_name(self) -> str:
-        """Reject a name that equals another filament's name ignoring case."""
+        """Reject a name that equals another filament's name ignoring case.
+
+        An unchanged name is not re-checked, so legacy case-variant duplicates stay editable.
+        """
         name = self.cleaned_data["name"]
-        clash = Filament.objects.filter(name__iexact=name).exclude(pk=self.instance.pk)
-        if clash.exists():
+        if self.instance.pk and name.casefold() == self.instance.name.casefold():
+            return name
+        if Filament.objects.filter(name__iexact=name).exclude(pk=self.instance.pk).exists():
             raise forms.ValidationError("A filament with this name already exists.")
         return name
