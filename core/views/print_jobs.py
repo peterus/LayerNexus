@@ -710,7 +710,8 @@ class CreateJobsFromProjectView(RoleRequiredMixin, View):
     bookings); parts without a model file, without a
     resolvable preset, or with nothing remaining are skipped.
 
-    Each job is named ``"<Project> — <Material / Preset>"``.
+    Each job is named ``"<Project> — <Filament>"`` (the filament part is omitted for parts without
+    one, and a ``" — Group <N>"`` suffix is added when several jobs result).
     """
 
     permission_required = "core.add_printjob"

@@ -261,8 +261,6 @@ class FileReplaceViewTests(_MediaTestBase):
                     "name": "p",
                     "project": self.project.pk,
                     "quantity": 1,
-                    "color": "",
-                    "material": "",
                     "stl_file": SimpleUploadedFile("new.stl", b"solid new"),
                 },
             )

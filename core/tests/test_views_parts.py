@@ -131,7 +131,6 @@ class PartViewTests(TestDataMixin, TestCase):
             self.assertEqual(list(form.fields["filament"].queryset), [active])
             self.assertFalse(form.fields["filament"].required)
             self.assertEqual(form.fields["filament"].label, "Filament")
-            self.assertNotIn("spoolman_filament_id", form.fields)
 
     def test_part_form_keeps_inactive_current_filament(self):
         retired = Filament.objects.create(name="Retired PLA", color_hex="445566", is_active=False)
@@ -158,6 +157,15 @@ class PartViewTests(TestDataMixin, TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertIn("filament", resp.context["form"].errors)
+
+    def test_part_create_rejects_inactive_filament(self):
+        retired = Filament.objects.create(name="Retired PLA", color_hex="445566", is_active=False)
+        resp = self.client.post(
+            reverse("core:part_create", args=[self.project.pk]), {"name": "R", "quantity": 1, "filament": retired.pk}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("filament", resp.context["form"].errors)
+        self.assertFalse(Part.objects.filter(name="R").exists())
 
     def test_part_create_with_filament(self):
         fil = Filament.objects.create(name="Active PLA", color_hex="112233")

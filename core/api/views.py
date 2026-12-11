@@ -384,10 +384,19 @@ class PartViewSet(viewsets.ModelViewSet):
     search_fields = ["name", "filament__name"]
 
     def perform_update(self, serializer: PartSerializer) -> None:
-        """Save the part; when it moved to another project, re-queue it if its preset changed."""
-        before = serializer.instance.project_id
+        """Save the part and refresh its estimation like the UI does.
+
+        A changed filament or print preset re-queues the estimation (or clears it when the part is
+        not estimable). A move to another project re-queues it if the inherited preset changed.
+        """
+        instance = serializer.instance
+        project_before = instance.project_id
+        inputs_before = (instance.filament_id, instance.print_preset_id)
         part = serializer.save()
-        if part.project_id != before:
+        if (part.filament_id, part.print_preset_id) != inputs_before:
+            if not _trigger_part_estimation(part):
+                part.clear_estimate()
+        elif part.project_id != project_before:
             _requeue_stale_estimates([part])
 
     @extend_schema(

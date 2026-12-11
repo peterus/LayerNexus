@@ -43,8 +43,6 @@ class MoveViewTests(_RBACTestBase):
             "name": self.part.name,
             "quantity": self.part.quantity,
             "project": project.pk,
-            "color": "",
-            "material": "",
         }
         data.update(overrides)
         return data

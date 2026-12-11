@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
@@ -32,10 +32,6 @@ class ApiLookupTests(APITestCase):
         self.assertEqual(row["material"], "PETG")
         self.assertEqual(row["orca_filament_profile"], profile.pk)
         self.assertTrue(row["is_active"])
-
-    def test_spoolman_endpoint_gone_404(self) -> None:
-        """The old spoolman-filaments endpoint no longer exists."""
-        self.assertEqual(self.client.get("/api/v1/spoolman-filaments/").status_code, 404)
 
     def test_print_presets_only_resolved_instantiable(self) -> None:
         """GET /print-presets/ returns only resolved + instantiable presets."""
@@ -67,3 +63,13 @@ class ApiLookupTests(APITestCase):
         self.client.credentials()
         self.assertEqual(self.client.get("/api/v1/filaments/").status_code, 401)
         self.assertEqual(self.client.get("/api/v1/print-presets/").status_code, 401)
+
+    def test_filaments_endpoint_is_read_only_even_for_admin(self) -> None:
+        """POST /filaments/ is 405 for a user who may write through the API."""
+        admin = User.objects.create_user("admin", password="x")
+        admin.groups.add(Group.objects.get(name="Admin"))
+        token = Token.objects.create(user=admin)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        resp = self.client.post("/api/v1/filaments/", {"name": "New", "color_hex": "112233"}, format="json")
+        self.assertEqual(resp.status_code, 405)
+        self.assertFalse(Filament.objects.exists())

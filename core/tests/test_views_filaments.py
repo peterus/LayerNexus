@@ -111,8 +111,8 @@ class FilamentViewTests(_RBACTestBase):
         self.assertContains(resp, "Cannot delete")
 
     def test_nav_links_filaments(self) -> None:
-        """The nav has a Filaments entry and no Spoolman materials entry."""
+        """The nav has a Filaments entry and no legacy materials entry."""
         self.client.login(username="designer_user", password="testpass123")
         resp = self.client.get(reverse("core:filament_list"))
         self.assertContains(resp, f'href="{reverse("core:filament_list")}"')
-        self.assertNotContains(resp, "Materials (Spoolman)")
+        self.assertNotContains(resp, 'href="/materials/"')

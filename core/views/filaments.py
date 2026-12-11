@@ -4,7 +4,6 @@ import logging
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.db import IntegrityError
 from django.db.models import Count, QuerySet
 from django.db.models.deletion import ProtectedError
 from django.forms import Form
@@ -104,7 +103,7 @@ class FilamentDeleteView(FilamentManageMixin, DeleteView):
         name = self.object.name
         try:
             response = super().form_valid(form)
-        except (ProtectedError, IntegrityError):
+        except ProtectedError:
             used_count = self.object.parts.count()
             messages.error(
                 self.request,

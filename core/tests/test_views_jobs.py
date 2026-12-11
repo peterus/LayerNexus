@@ -153,7 +153,7 @@ class CreateJobsFromProjectViewTests(TestDataMixin, TestCase):
         # Both parts in the job
         self.assertEqual(job.job_parts.count(), 2)
 
-    def test_creates_multiple_jobs_for_different_filaments(self):
+    def test_create_jobs_groups_by_filament(self):
         """Parts with different filaments create separate jobs."""
         self.part.filament = Filament.objects.create(name="Red PLA", color_hex="FF0000")
         self.part.save()
@@ -171,8 +171,6 @@ class CreateJobsFromProjectViewTests(TestDataMixin, TestCase):
         self.assertEqual(jobs.count(), 2)
         self.assertEqual(sum("Red PLA" in j.name for j in jobs), 1)
         self.assertEqual(sum("Blue PETG" in j.name for j in jobs), 1)
-
-    test_create_jobs_groups_by_filament = test_creates_multiple_jobs_for_different_filaments
 
     def test_skips_parts_without_stl(self):
         """Parts without an STL file are not added to any job."""

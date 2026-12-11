@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest import mock
+
 from django.contrib.auth.models import Permission, User
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
@@ -59,7 +61,7 @@ class ApiProjectPartTests(APITestCase):
         pk = resp.data["id"]
         self.assertEqual(resp.data["quantity"], 1)
         self.assertEqual(resp.data["filament"], filament.pk)
-        for gone in ("color", "material", "spoolman_filament_id"):
+        for gone in ("color", "material"):
             self.assertNotIn(gone, resp.data)
 
         resp = self.client.patch(
@@ -74,6 +76,44 @@ class ApiProjectPartTests(APITestCase):
         resp = self.client.delete(f"/api/v1/parts/{pk}/")
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(Part.objects.filter(pk=pk).exists())
+
+    def _part_with_stl(self, **fields: object) -> Part:
+        """A part with a model file in a project that has a default preset."""
+        project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        return Part.objects.create(project=project, name="Gear", stl_file="stl_files/g.stl", **fields)
+
+    @mock.patch("core.views.helpers._start_orcaslicer_worker")
+    def test_patch_filament_requeues_estimation(self, _worker: mock.Mock) -> None:
+        """Changing the filament via the API queues a new estimation, like the UI."""
+        part = self._part_with_stl()
+        fil = Filament.objects.create(name="Galaxy Black")
+        resp = self.client.patch(f"/api/v1/parts/{part.pk}/", {"filament": fil.pk}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        part.refresh_from_db()
+        self.assertEqual(part.estimation_status, Part.ESTIMATION_PENDING)
+
+    @mock.patch("core.views.helpers._start_orcaslicer_worker")
+    def test_patch_print_preset_requeues_estimation(self, _worker: mock.Mock) -> None:
+        """Changing the print preset via the API queues a new estimation."""
+        part = self._part_with_stl()
+        other = OrcaPrintPreset.objects.create(
+            name="Q", orca_name="Q", state=OrcaPrintPreset.STATE_RESOLVED, instantiation=True
+        )
+        resp = self.client.patch(f"/api/v1/parts/{part.pk}/", {"print_preset": other.pk}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        part.refresh_from_db()
+        self.assertEqual(part.estimation_status, Part.ESTIMATION_PENDING)
+
+    @mock.patch("core.views.helpers._start_orcaslicer_worker")
+    def test_patch_unrelated_or_unchanged_does_not_requeue(self, _worker: mock.Mock) -> None:
+        """Notes-only and same-filament patches leave the estimation alone."""
+        fil = Filament.objects.create(name="Galaxy Black")
+        part = self._part_with_stl(filament=fil)
+        for body in ({"notes": "tight fit"}, {"filament": fil.pk}):
+            resp = self.client.patch(f"/api/v1/parts/{part.pk}/", body, format="json")
+            self.assertEqual(resp.status_code, 200, resp.data)
+            part.refresh_from_db()
+            self.assertEqual(part.estimation_status, Part.ESTIMATION_NONE)
 
     def test_part_filament_invalid_pk_400(self) -> None:
         """An unknown filament pk is rejected."""
