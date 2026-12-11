@@ -122,6 +122,14 @@ class Part(models.Model):
         blank=True,
         help_text="Spoolman filament type ID — links this part to a Spoolman filament",
     )
+    filament = models.ForeignKey(
+        "Filament",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="parts",
+        help_text="Filament from the catalog used to print this part.",
+    )
     print_preset = models.ForeignKey(
         "OrcaPrintPreset",
         on_delete=models.SET_NULL,

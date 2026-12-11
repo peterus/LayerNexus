@@ -1,6 +1,7 @@
 """Models for the LayerNexus 3D printing project management application."""
 
 from core.models.documents import FileVersion, ProjectDocument
+from core.models.filaments import Filament
 from core.models.hardware import HardwarePart, HardwareShoppingItem, ProjectHardware, ShoppingRow
 from core.models.orca_profiles import (
     OrcaFilamentProfile,
@@ -18,6 +19,7 @@ from core.models.spoolman import SpoolmanFilamentMapping
 __all__ = [
     "CostProfile",
     "FileVersion",
+    "Filament",
     "HardwarePart",
     "HardwareShoppingItem",
     "OrcaFilamentProfile",

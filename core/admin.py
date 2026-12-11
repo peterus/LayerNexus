@@ -12,6 +12,7 @@ from django.http import HttpRequest
 
 from .models import (
     CostProfile,
+    Filament,
     FileVersion,
     HardwarePart,
     HardwareShoppingItem,
@@ -661,6 +662,13 @@ class FileVersionAdmin(admin.ModelAdmin):
         "created_at",
     )
     list_filter = ("file_type",)
+
+
+@admin.register(Filament)
+class FilamentAdmin(admin.ModelAdmin):
+    list_display = ("name", "color_hex", "orca_filament_profile", "is_active")
+    list_filter = ("is_active",)
+    search_fields = ("name",)
 
 
 @admin.register(SpoolmanFilamentMapping)

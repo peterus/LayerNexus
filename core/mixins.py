@@ -55,8 +55,17 @@ class OrcaProfileManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_orca_profiles"
 
 
+class FilamentManageMixin(RoleRequiredMixin):
+    """Require permission to manage the filament catalog."""
+
+    permission_required = "core.can_manage_filaments"
+
+
 class FilamentMappingManageMixin(RoleRequiredMixin):
-    """Require permission to manage Spoolman filament mappings."""
+    """Require permission to manage Spoolman filament mappings.
+
+    Deprecated: kept until the Spoolman integration is removed.
+    """
 
     permission_required = "core.can_manage_filament_mappings"
 
