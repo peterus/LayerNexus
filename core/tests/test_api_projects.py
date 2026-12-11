@@ -6,7 +6,7 @@ from django.contrib.auth.models import Permission, User
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core.models import OrcaPrintPreset, Part, PrintJob, PrintJobPart, Project
+from core.models import Filament, OrcaPrintPreset, Part, PrintJob, PrintJobPart, Project
 from core.tests.mixins import make_completed_job
 
 
@@ -48,27 +48,52 @@ class ApiProjectPartTests(APITestCase):
     def test_part_crud_roundtrip(self) -> None:
         """Create a part in a project, patch scalar fields and delete it."""
         project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        filament = Filament.objects.create(name="Red PLA", color_hex="ff0000")
+        other = Filament.objects.create(name="Blue PLA", color_hex="0000ff")
         resp = self.client.post(
             "/api/v1/parts/",
-            {"project": project.pk, "name": "Gear", "material": "PLA", "color": "red"},
+            {"project": project.pk, "name": "Gear", "filament": filament.pk},
             format="json",
         )
         self.assertEqual(resp.status_code, 201, resp.data)
         pk = resp.data["id"]
         self.assertEqual(resp.data["quantity"], 1)
+        self.assertEqual(resp.data["filament"], filament.pk)
+        for gone in ("color", "material", "spoolman_filament_id"):
+            self.assertNotIn(gone, resp.data)
 
         resp = self.client.patch(
             f"/api/v1/parts/{pk}/",
-            {"color": "blue", "notes": "tight fit"},
+            {"filament": other.pk, "notes": "tight fit"},
             format="json",
         )
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.data["color"], "blue")
+        self.assertEqual(resp.data["filament"], other.pk)
         self.assertEqual(resp.data["notes"], "tight fit")
 
         resp = self.client.delete(f"/api/v1/parts/{pk}/")
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(Part.objects.filter(pk=pk).exists())
+
+    def test_part_filament_invalid_pk_400(self) -> None:
+        """An unknown filament pk is rejected."""
+        project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        resp = self.client.post(
+            "/api/v1/parts/", {"project": project.pk, "name": "Gear", "filament": 9999}, format="json"
+        )
+        self.assertEqual(resp.status_code, 400, resp.data)
+        self.assertIn("filament", resp.data)
+
+    def test_part_search_by_filament_name(self) -> None:
+        """?search= matches the filament name."""
+        project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        fil = Filament.objects.create(name="Galaxy Black")
+        hit = Part.objects.create(project=project, name="Gear", filament=fil)
+        Part.objects.create(project=project, name="Other")
+        resp = self.client.get("/api/v1/parts/?search=Galaxy")
+        self.assertEqual(resp.status_code, 200)
+        results = resp.data["results"] if isinstance(resp.data, dict) else resp.data
+        self.assertEqual([r["id"] for r in results], [hit.pk])
 
 
 class ApiTreeContractTests(APITestCase):

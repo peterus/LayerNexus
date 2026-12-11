@@ -86,15 +86,17 @@ class ApiRequirementsTests(APITestCase):
     def test_validate_flags_missing_stl(self) -> None:
         """A part without an STL is reported as an issue and the project is not ``ok``."""
         project = Project.objects.create(name="Assembly")
-        part = Part.objects.create(project=project, quantity=1, name="Bracket", spoolman_filament_id=7)
+        part = Part.objects.create(
+            project=project, quantity=1, name="Bracket", filament=Filament.objects.create(name="F1")
+        )
         resp = self.client.get(f"/api/v1/projects/{project.pk}/validate/")
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assertFalse(resp.data["ok"])
         issues = resp.data["issues"]
         self.assertTrue(any(i["part_id"] == part.pk and "stl" in i["issue"].lower() for i in issues))
 
-    def test_validate_flags_missing_filament_and_error(self) -> None:
-        """Missing spoolman id and estimation errors are both flagged."""
+    def test_validate_reports_missing_filament(self) -> None:
+        """A missing filament and estimation errors are both flagged."""
         project = Project.objects.create(name="Assembly")
         stl = SimpleUploadedFile("m.stl", b"solid m\nendsolid m\n")
         part = Part.objects.create(
@@ -102,13 +104,13 @@ class ApiRequirementsTests(APITestCase):
             quantity=1,
             name="Panel",
             stl_file=stl,
-            spoolman_filament_id=None,
+            filament=None,
             estimation_status=Part.ESTIMATION_ERROR,
         )
         resp = self.client.get(f"/api/v1/projects/{project.pk}/validate/")
         self.assertFalse(resp.data["ok"])
         my_issues = [i["issue"].lower() for i in resp.data["issues"] if i["part_id"] == part.pk]
-        self.assertTrue(any("filament" in i for i in my_issues))
+        self.assertIn("missing filament.", my_issues)
         self.assertTrue(any("error" in i or "estimation" in i for i in my_issues))
 
     def test_validate_flags_empty_project(self) -> None:
@@ -127,7 +129,7 @@ class ApiRequirementsTests(APITestCase):
             quantity=1,
             name="Gear",
             stl_file=stl,
-            spoolman_filament_id=7,
+            filament=Filament.objects.create(name="F2"),
             filament_used_grams=5.0,
             estimation_status=Part.ESTIMATION_SUCCESS,
         )

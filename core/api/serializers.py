@@ -13,6 +13,7 @@ from rest_framework import serializers
 
 from core.forms.documents import ALLOWED_DOCUMENT_EXTENSIONS, MAX_DOCUMENT_SIZE
 from core.models import (
+    Filament,
     HardwarePart,
     OrcaPrintPreset,
     Part,
@@ -20,7 +21,6 @@ from core.models import (
     Project,
     ProjectDocument,
     ProjectHardware,
-    SpoolmanFilamentMapping,
 )
 
 
@@ -95,6 +95,7 @@ class PartSerializer(serializers.ModelSerializer):
     ``POST /parts/{id}/stl/`` endpoint so ordinary create/update stays JSON.
     """
 
+    filament = serializers.PrimaryKeyRelatedField(queryset=Filament.objects.all(), allow_null=True, required=False)
     print_preset = serializers.PrimaryKeyRelatedField(
         queryset=OrcaPrintPreset.objects.filter(state=OrcaPrintPreset.STATE_RESOLVED, instantiation=True),
         allow_null=True,
@@ -109,9 +110,7 @@ class PartSerializer(serializers.ModelSerializer):
             "name",
             "quantity",
             "stl_file",
-            "spoolman_filament_id",
-            "color",
-            "material",
+            "filament",
             "print_preset",
             "notes",
             "filament_used_grams",
@@ -196,16 +195,14 @@ class PrintedPartRecordSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "part", "created_by", "created_at"]
 
 
-class SpoolmanFilamentMappingSerializer(serializers.ModelSerializer):
-    """Read-only lookup of a Spoolman filament mapping so a client can pick a valid id.
+class FilamentSerializer(serializers.ModelSerializer):
+    """Read-only lookup of a catalog filament so a client can pick a valid ``part.filament``."""
 
-    Exposes the identifying id plus the cached display name and color, which is all an
-    API client needs to set a part's ``spoolman_filament_id`` to a valid value.
-    """
+    material = serializers.CharField(read_only=True)
 
     class Meta:
-        model = SpoolmanFilamentMapping
-        fields = ["id", "spoolman_filament_id", "spoolman_filament_name", "spoolman_color_hex"]
+        model = Filament
+        fields = ["id", "name", "color_hex", "material", "orca_filament_profile", "is_active"]
         read_only_fields = fields
 
 
