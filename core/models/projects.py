@@ -773,6 +773,8 @@ class Project(models.Model):
         """
         from collections import defaultdict
 
+        from core.services.filament_display import safe_hex
+
         buckets: dict[Optional[int], list[tuple[Part, int, int]]] = defaultdict(list)
         for row in self.build_progress()["parts"]:
             part = row["part"]
@@ -798,7 +800,8 @@ class Project(models.Model):
 
             parts = [p for p, _n, _r in pm_list]
             material = filament.material if filament else ""
-            colors = [filament.css_hex.lstrip("#")] if filament and filament.css_hex else []
+            color = safe_hex(filament.css_hex).lstrip("#") if filament else ""
+            colors = [color] if color else []
 
             results.append(
                 {

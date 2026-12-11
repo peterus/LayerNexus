@@ -213,3 +213,14 @@ def dict_get(d: dict, key) -> str:
     if not isinstance(d, dict):
         return ""
     return d.get(key, "")
+
+
+@register.filter
+def safe_hex(value: str | None) -> str:
+    """Return ``value`` as ``#RRGGBB`` if it is a strict hex colour, else an empty string.
+
+    Use for every colour that ends up in a ``style`` attribute.
+    """
+    from core.services.filament_display import safe_hex as _safe_hex
+
+    return _safe_hex(value)

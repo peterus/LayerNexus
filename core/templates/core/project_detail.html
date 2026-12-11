@@ -186,12 +186,10 @@
           {% endif %}
         </td>
         <td>
-          {% if req.filament_name %}
-            {{ req.filament_name }}
-          {% elif req.filament_id %}
-            Filament #{{ req.filament_id }}
-          {% else %}
+          {% if req.filament_id is None %}
             <span class="text-body-secondary fst-italic">Unassigned</span>
+          {% else %}
+            {{ req.filament_name }}
           {% endif %}
           {% if req.material and req.material != '—' %}
             <span class="badge bg-secondary bg-opacity-25 text-body ms-1">{{ req.material }}</span>
@@ -326,17 +324,17 @@
       {% with prow=build_rows_by_pk|dict_get:part.pk %}
       <tr>
         <td class="text-center">
-          {% if part.spoolman_filament_id and filament_colors|dict_get:part.spoolman_filament_id %}
-          <span class="rounded-circle border d-inline-block" style="width:14px;height:14px;background:#{{ filament_colors|dict_get:part.spoolman_filament_id }};" title="{{ filament_names|dict_get:part.spoolman_filament_id|default:part.material }}"></span>
-          {% elif part.color %}
-          <span class="rounded-circle border d-inline-block" style="width:14px;height:14px;background:#{{ part.color }};" title="{% if part.material %}{{ part.material }}{% else %}#{{ part.color }}{% endif %}"></span>
+          {% with hex=part.filament.css_hex|safe_hex %}
+          {% if hex %}
+          <span class="rounded-circle border d-inline-block" style="width:14px;height:14px;background:{{ hex }};" title="{{ part.filament.name }}"></span>
           {% else %}
           <span class="text-body-secondary">—</span>
           {% endif %}
+          {% endwith %}
         </td>
         <td>
           <a href="{% url 'core:part_detail' part.pk %}" class="text-decoration-none fw-medium">{{ part.name }}</a>
-          {% if part.material %}<span class="badge bg-secondary bg-opacity-25 text-body ms-1">{{ part.material }}</span>{% endif %}
+          {% if part.filament.material %}<span class="badge bg-secondary bg-opacity-25 text-body ms-1">{{ part.filament.material }}</span>{% endif %}
         </td>
         <td class="text-center">
           {{ part.quantity }}
