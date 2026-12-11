@@ -15,6 +15,7 @@ from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 from core.forms import FilamentForm
 from core.mixins import FilamentManageMixin
 from core.models import Filament
+from core.views.helpers import _trigger_part_estimation
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +69,13 @@ class FilamentUpdateView(FilamentManageMixin, UpdateView):
     success_url = reverse_lazy("core:filament_list")
 
     def form_valid(self, form: FilamentForm) -> HttpResponse:
-        """Save and show a success message."""
+        """Save, re-queue estimates if the Orca profile changed, and show a success message."""
         response = super().form_valid(form)
+        if "orca_filament_profile" in form.changed_data:
+            # Same rule as a part's filament change: re-queue, or clear when not estimable.
+            for part in self.object.parts.select_related("project"):
+                if not _trigger_part_estimation(part):
+                    part.clear_estimate()
         messages.success(self.request, f"Filament '{self.object.name}' updated.")
         return response
 

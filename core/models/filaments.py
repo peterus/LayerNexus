@@ -49,6 +49,11 @@ class Filament(models.Model):
     def __str__(self) -> str:
         return self.name
 
+    def clean(self) -> None:
+        """Normalise ``color_hex`` to upper-case so admin and every ModelForm store the same form."""
+        super().clean()
+        self.color_hex = self.color_hex.upper()
+
     @property
     def material(self) -> str:
         """Material type (e.g. PETG) taken from the linked Orca profile, or an empty string."""

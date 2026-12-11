@@ -22,6 +22,14 @@ class FilamentModelTests(TestCase):
         Filament.objects.create(name="A")
         self.assertEqual(list(Filament.objects.values_list("name", flat=True)), ["A", "b"])
 
+    def test_clean_uppercases_color_hex(self) -> None:
+        """full_clean() (used by admin and ModelForms) normalises color_hex to upper-case."""
+        fil = Filament(name="x", color_hex="f72323")
+        fil.full_clean()
+        fil.save()
+        fil.refresh_from_db()
+        self.assertEqual(fil.color_hex, "F72323")
+
     def test_color_hex_rejects_invalid(self) -> None:
         """color_hex must be six hex digits."""
         with self.assertRaises(ValidationError) as ctx:

@@ -1,5 +1,7 @@
 """Tests for the filament catalog pages (list/create/update/delete)."""
 
+from unittest import mock
+
 from django.test import override_settings
 from django.urls import reverse
 
@@ -163,3 +165,55 @@ class FilamentFormProfileQuerysetTests(_RBACTestBase):
             {"name": "Old2", "orca_filament_profile": self.abstract.pk, "is_active": "on"}, instance=fil
         )
         self.assertTrue(form.is_valid(), form.errors)
+
+
+@override_settings(ALLOWED_HOSTS=["testserver"])
+class FilamentRoundTwoTests(_RBACTestBase):
+    """Estimation re-queue on profile change and case-insensitive name uniqueness."""
+
+    def _profile(self, name: str) -> OrcaFilamentProfile:
+        return OrcaFilamentProfile.objects.create(
+            name=name, orca_name=name.lower(), state=OrcaFilamentProfile.STATE_RESOLVED, instantiation=True
+        )
+
+    def test_profile_change_requeues_parts_using_filament(self) -> None:
+        """Changing the Orca profile re-queues the estimation of every part using the filament."""
+        old, new = self._profile("Old"), self._profile("New")
+        fil = Filament.objects.create(name="F", orca_filament_profile=old)
+        part = Part.objects.create(name="P1", project=self.project, quantity=1, filament=fil)
+        self.client.login(username="operator_user", password="testpass123")
+        with mock.patch("core.views.filaments._trigger_part_estimation", return_value=True) as trigger:
+            self.client.post(
+                reverse("core:filament_update", args=[fil.pk]),
+                {"name": "F", "orca_filament_profile": new.pk, "is_active": "on"},
+            )
+        trigger.assert_called_once_with(part)
+
+    def test_name_only_change_does_not_requeue(self) -> None:
+        """A change that leaves the profile untouched does not re-queue."""
+        old = self._profile("Old")
+        fil = Filament.objects.create(name="F", orca_filament_profile=old)
+        Part.objects.create(name="P1", project=self.project, quantity=1, filament=fil)
+        self.client.login(username="operator_user", password="testpass123")
+        with mock.patch("core.views.filaments._trigger_part_estimation", return_value=True) as trigger:
+            self.client.post(
+                reverse("core:filament_update", args=[fil.pk]),
+                {"name": "G", "orca_filament_profile": old.pk, "is_active": "on"},
+            )
+        trigger.assert_not_called()
+
+    def test_name_unique_case_insensitively(self) -> None:
+        """A name differing only in case from an existing filament is rejected."""
+        Filament.objects.create(name="PLA Red")
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(reverse("core:filament_create"), {"name": "pla red", "is_active": "on"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("name", resp.context["form"].errors)
+        self.assertEqual(Filament.objects.count(), 1)
+
+    def test_edit_keeping_own_name_ok(self) -> None:
+        """Editing a filament while keeping its own name is accepted."""
+        fil = Filament.objects.create(name="PLA Red")
+        self.client.login(username="operator_user", password="testpass123")
+        resp = self.client.post(reverse("core:filament_update", args=[fil.pk]), {"name": "PLA Red", "is_active": "on"})
+        self.assertRedirects(resp, reverse("core:filament_list"))

@@ -25,7 +25,7 @@ LayerNexus is a Django web application for managing large-scale 3D printing proj
 ### 3D Printing Workflow
 
 - 📁 **STL File Upload & 3D Viewer** — Upload STL files and preview models in the browser with Three.js
-- 🎨 **Part Organization** — Track color, material, and quantity per part
+- 🎨 **Part Organization** — Track filament (from the built-in catalog) and quantity per part
 - 📏 **Filament Calculation** — Estimate filament usage per part and per project (including sub-projects)
 - 🔪 **OrcaSlicer API Integration** — Automated slicing via orca-slicer-api Docker container
 - ⚙️ **OrcaSlicer Profile Management** — Import and reuse machine, filament, and print preset profiles
@@ -246,7 +246,7 @@ Send it as a header on every request: `Authorization: Token <key>`.
 | `GET` `PATCH` `DELETE` | `/api/v1/hardware-parts/{id}/` | Retrieve / update / delete a catalogue entry |
 | `GET` `POST` | `/api/v1/projects/{id}/hardware/` | List / assign hardware `{hardware_part, quantity}` (idempotent) |
 | `PATCH` `DELETE` | `/api/v1/projects/{id}/hardware/{id}/` | Update quantity / remove an assignment |
-| `GET` | `/api/v1/filaments/` | Lookup: filament catalog (valid `filament` values) |
+| `GET` | `/api/v1/filaments/` | Lookup: filament catalog. Includes inactive filaments (`is_active`); only active ones can be assigned to new parts |
 | `GET` | `/api/v1/print-presets/` | Lookup: instantiable, resolved print presets (valid `print_preset` values) |
 | `GET` | `/api/v1/projects/{id}/requirements/` | Aggregate BOM: `total_parts_count`, `total_filament_grams/meters`, `filament_requirements`, `hardware_requirements`, `total_hardware_cost` |
 | `GET` | `/api/v1/projects/{id}/validate/` | Completeness check → `{ok, issues[]}` (parts missing STL / filament / estimation error / empty project) |
@@ -273,7 +273,7 @@ API=http://localhost:8000/api/v1
 H="Authorization: Token $TOKEN"
 
 # 1. Pick valid FK values first (a top-level project needs a print preset)
-FIL=$(curl -s -H "$H" $API/filaments/ | jq '.[0].id')
+FIL=$(curl -s -H "$H" $API/filaments/ | jq '[.[] | select(.is_active)][0].id')
 PRESET=$(curl -s -H "$H" $API/print-presets/ | jq '.[0].id')
 
 # 2. Create the top-level assembly, then a sub-module under it (inherits the preset)
