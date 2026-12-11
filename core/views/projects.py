@@ -87,7 +87,9 @@ class ProjectDetailView(LoginRequiredMixin, DetailView):
         context["filament_requirements"] = project.filament_requirements()
         context["ancestors"] = project.ancestors()
         context["subprojects"] = list(project.subprojects.all())
-        context["parts"] = list(project.parts.select_related("filament__orca_filament_profile"))
+        context["parts"] = list(
+            project.parts.select_related("filament").prefetch_related("filament__orca_filament_profile")
+        )
 
         build_progress = project.build_progress()
         context["build_progress"] = build_progress

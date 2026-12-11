@@ -13,7 +13,9 @@ Rules (applied in this order, deterministic by ``pk``):
 4. Parts without a mapped filament (no ``spoolman_filament_id`` or an unmapped one)
    but with ``material`` / ``color`` get one filament per distinct stripped
    ``(material, color)`` pair. An existing filament of the same name is reused only
-   if its ``color_hex`` matches, otherwise the name gets ``" (2)"``, ``" (3)"``, ...
+   if its ``color_hex`` matches and it has no Orca filament profile (those parts were
+   estimated without one, so a profile would make their estimate stale); otherwise
+   the name gets ``" (2)"``, ``" (3)"``, ...
 5. All other parts keep ``filament=None``.
 
 Hex colors are stored upper-case without ``"#"``. Accepted inputs: ``RRGGBB``,
@@ -91,14 +93,17 @@ def migrate_forward(apps, schema_editor) -> None:
     Mapping = apps.get_model("core", "SpoolmanFilamentMapping")
     Part = apps.get_model("core", "Part")
 
-    # name -> (pk, color_hex) of every filament, including any that already exist.
-    filaments: dict[str, tuple[int, str]] = {
-        name: (pk, color_hex) for pk, name, color_hex in Filament.objects.values_list("pk", "name", "color_hex")
+    # name -> (pk, color_hex, has_profile) of every filament, including any that already exist.
+    filaments: dict[str, tuple[int, str, bool]] = {
+        name: (pk, color_hex, profile_id is not None)
+        for pk, name, color_hex, profile_id in Filament.objects.values_list(
+            "pk", "name", "color_hex", "orca_filament_profile_id"
+        )
     }
 
     def create(name: str, color_hex: str, profile_id: int | None) -> int:
         filament = Filament.objects.create(name=name, color_hex=color_hex, orca_filament_profile_id=profile_id)
-        filaments[name] = (filament.pk, color_hex)
+        filaments[name] = (filament.pk, color_hex, profile_id is not None)
         return filament.pk
 
     unlinked = Part.objects.filter(filament__isnull=True)
@@ -142,13 +147,14 @@ def migrate_forward(apps, schema_editor) -> None:
         color_hex = _normalize_hex(color)
         # Reuse is allowed at every step of the chain, not only for ``base``: two pairs with the
         # same name and hex (e.g. ("PLA", "red") and ("PLA red", "")) that both get pushed to
-        # "PLA red (2)" share one filament instead of producing "(2)" and "(3)".
+        # "PLA red (2)" share one filament instead of producing "(2)" and "(3)". A filament with an
+        # Orca profile is never reused: the free parts were estimated without a profile.
         for candidate in _numbered(base):
             existing = filaments.get(candidate)
             if existing is None:
                 filament_id = create(candidate, color_hex, None)
                 break
-            if existing[1] == color_hex:
+            if existing[1] == color_hex and not existing[2]:
                 filament_id = existing[0]
                 break
         _assign(Part, part_pks, filament_id)

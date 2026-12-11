@@ -34,6 +34,7 @@ from .models import (
     ProjectHardware,
     ScheduledQueueStart,
 )
+from .views.helpers import _requeue_stale_estimates
 
 
 class ProjectHardwareInline(admin.TabularInline):
@@ -668,6 +669,15 @@ class FilamentAdmin(admin.ModelAdmin):
     list_display = ("name", "color_hex", "orca_filament_profile", "is_active")
     list_filter = ("is_active",)
     search_fields = ("name",)
+
+    def save_model(self, request: HttpRequest, obj: Filament, form: forms.ModelForm, change: bool) -> None:
+        """Save the filament and re-queue its parts' estimates when the Orca profile changed.
+
+        Mirrors ``FilamentUpdateView`` so the admin does not leave stale estimates behind.
+        """
+        super().save_model(request, obj, form, change)
+        if change and "orca_filament_profile" in form.changed_data:
+            _requeue_stale_estimates(obj.parts.select_related("project"), force=True)
 
 
 @admin.register(ProjectDocument)

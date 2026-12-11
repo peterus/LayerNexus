@@ -228,6 +228,22 @@ class SpoolmanFilamentMigrationTests(TransactionTestCase):
         self.assertEqual(self.Filament.objects.count(), 1)
         self.assertEqual(self._filament_of(part).name, "PLA red")
 
+    def test_rule4_does_not_reuse_mapping_filament_with_orca_profile(self) -> None:
+        # Reusing it would give the part a filament profile it never had; its estimate would go stale.
+        profile = self.OrcaFilamentProfile.objects.create(name="Profile", orca_name="Profile")
+        self.Mapping.objects.create(
+            spoolman_filament_id=1,
+            spoolman_filament_name="PLA red",
+            spoolman_color_hex="",
+            orca_filament_profile=profile,
+        )
+        part = self._part(material="PLA", color="red")
+        self._run()
+        filament = self._filament_of(part)
+        self.assertEqual(filament.name, "PLA red (2)")
+        self.assertIsNone(filament.orca_filament_profile_id)
+        self.assertEqual(self.Filament.objects.get(name="PLA red").orca_filament_profile_id, profile.pk)
+
     def test_rule4_collision_with_different_hex_gets_numbered_suffix(self) -> None:
         self.Mapping.objects.create(
             spoolman_filament_id=1, spoolman_filament_name="PLA FF0000", spoolman_color_hex="00FF00"
