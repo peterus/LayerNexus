@@ -122,6 +122,16 @@ class SpoolmanFilamentMigrationTests(TransactionTestCase):
         self.assertEqual(len(names[1]), 255)
         self.assertTrue(names[1].endswith(" (2)"))
 
+    def test_truncated_name_has_no_double_space_before_suffix(self) -> None:
+        # Truncating at 255 - len(" (2)") = 251 cuts right after the space at index 250.
+        long_name = f"{'A' * 250} {'B' * 4}"
+        self.Mapping.objects.create(spoolman_filament_id=1, spoolman_filament_name=long_name)
+        self.Mapping.objects.create(spoolman_filament_id=2, spoolman_filament_name=long_name)
+        self._run()
+        second = self.Filament.objects.order_by("pk").values_list("name", flat=True)[1]
+        self.assertEqual(second, f"{'A' * 250} (2)")
+        self.assertNotIn("  ", second)
+
     # --- Rule 2: parts with a mapped Spoolman id -------------------------------------------
 
     def test_rule2_part_with_mapped_spoolman_id_gets_that_filament(self) -> None:
@@ -133,13 +143,27 @@ class SpoolmanFilamentMigrationTests(TransactionTestCase):
 
     # --- Rule 3: parts with an unmapped Spoolman id ----------------------------------------
 
-    def test_rule3_unmapped_spoolman_id_leaves_filament_empty_and_logs(self) -> None:
+    def test_rule3_unmapped_spoolman_id_is_logged_and_falls_through_to_free_pair(self) -> None:
         orphan = self._part("Orphan", spoolman_filament_id=99, material="PLA", color="Red")
+        free = self._part("Free", material=" PLA", color="Red ")
         with self.assertLogs(LOGGER, level="WARNING") as logs:
             self._run()
+        self.assertTrue(any(str(orphan.pk) in line for line in logs.output))
+        filament = self._filament_of(orphan)
+        self.assertEqual(filament.name, "PLA Red")
+        self.assertEqual(filament.color_hex, "")
+        self.assertIsNone(filament.orca_filament_profile_id)
+        # Grouped with a free part of the same (stripped) pair.
+        self.assertEqual(self._filament_of(free).pk, filament.pk)
+        self.assertEqual(self.Filament.objects.count(), 1)
+
+    def test_rule3_unmapped_spoolman_id_without_texts_stays_empty_and_is_logged(self) -> None:
+        orphan = self._part("Orphan", spoolman_filament_id=99, material="", color="  ")
+        with self.assertLogs(LOGGER, level="WARNING") as logs:
+            self._run()
+        self.assertTrue(any(str(orphan.pk) in line for line in logs.output))
         self.assertIsNone(self._filament_of(orphan))
         self.assertEqual(self.Filament.objects.count(), 0)
-        self.assertTrue(any(str(orphan.pk) in line for line in logs.output))
 
     # --- Rule 4: free material / color -----------------------------------------------------
 
@@ -169,6 +193,18 @@ class SpoolmanFilamentMigrationTests(TransactionTestCase):
         part = self._part(material="PLA", color="#ff0000")
         self._run()
         self.assertEqual(self._filament_of(part).color_hex, "FF0000")
+
+    def test_seven_char_hex_without_hash_keeps_first_six(self) -> None:
+        self.Mapping.objects.create(spoolman_filament_id=1, spoolman_filament_name="M", spoolman_color_hex="ff0000f")
+        self.Mapping.objects.create(spoolman_filament_id=2, spoolman_filament_name="N", spoolman_color_hex="#00ff00")
+        self.Mapping.objects.create(spoolman_filament_id=3, spoolman_filament_name="O", spoolman_color_hex="#00ff0")
+        part = self._part(material="PLA", color="00FF00A")
+        bad = self._part("Bad", material="PLA", color="00FF00G")
+        self._run()
+        hexes = dict(self.Filament.objects.filter(name__in=["M", "N", "O"]).values_list("name", "color_hex"))
+        self.assertEqual(hexes, {"M": "FF0000", "N": "00FF00", "O": ""})
+        self.assertEqual(self._filament_of(part).color_hex, "00FF00")
+        self.assertEqual(self._filament_of(bad).color_hex, "")
 
     def test_two_parts_same_material_color_share_one_filament(self) -> None:
         first = self._part("A", material="PLA", color="red")
@@ -216,6 +252,29 @@ class SpoolmanFilamentMigrationTests(TransactionTestCase):
         names = list(self.Filament.objects.values_list("name", flat=True))
         self.assertEqual(len(set(names)), 14)
         self.assertTrue(all(0 < len(name) <= 255 for name in names))
+
+    def test_rule4_reuses_matching_filament_along_the_suffix_chain(self) -> None:
+        # "PLA red" is taken by a mapping with another hex; both pairs land on "PLA red (2)"
+        # (same name, same empty hex) and must share it instead of producing "(2)" and "(3)".
+        self.Mapping.objects.create(
+            spoolman_filament_id=1, spoolman_filament_name="PLA red", spoolman_color_hex="FF0000"
+        )
+        first = self._part("A", material="PLA", color="red")
+        second = self._part("B", material="PLA red", color="")
+        self._run()
+        self.assertEqual(self._filament_of(first).name, "PLA red (2)")
+        self.assertEqual(self._filament_of(first).pk, self._filament_of(second).pk)
+        self.assertFalse(self.Filament.objects.filter(name="PLA red (3)").exists())
+
+    def test_part_with_existing_filament_is_left_untouched(self) -> None:
+        existing = self.Filament.objects.create(name="Already set", color_hex="123456")
+        self.Mapping.objects.create(spoolman_filament_id=7, spoolman_filament_name="PETG Black")
+        mapped = self._part("Mapped", spoolman_filament_id=7, filament=existing)
+        free = self._part("Free", material="PLA", color="red", filament=existing)
+        self._run()
+        self.assertEqual(self._filament_of(mapped).pk, existing.pk)
+        self.assertEqual(self._filament_of(free).pk, existing.pk)
+        self.assertFalse(self.Filament.objects.filter(name="PLA red").exists())
 
     # --- Rule 5: parts without anything ----------------------------------------------------
 

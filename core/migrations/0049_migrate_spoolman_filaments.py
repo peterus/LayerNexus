@@ -6,16 +6,19 @@ Rules (applied in this order, deterministic by ``pk``):
    ``"Filament #<id>"``, hex only if valid, Orca profile carried over). A name
    collision gets the suffix ``" (<spoolman id>)"``.
 2. Parts with a mapped ``spoolman_filament_id`` get that filament.
-3. Parts with an unmapped ``spoolman_filament_id`` keep ``filament=None``; their
-   pks are logged as a warning.
-4. Parts without ``spoolman_filament_id`` but with ``material`` / ``color`` get one
-   filament per distinct stripped ``(material, color)`` pair. An existing filament
-   of the same name is reused only if its ``color_hex`` matches, otherwise the
-   name gets ``" (2)"``, ``" (3)"``, ...
+3. Parts with an unmapped ``spoolman_filament_id`` are logged as a warning (pks in
+   the message) and then fall through to rule 4: the old part form copied the
+   Spoolman material/color into ``Part.material`` / ``color``, and that data would
+   otherwise be lost once those columns are dropped.
+4. Parts without a mapped filament (no ``spoolman_filament_id`` or an unmapped one)
+   but with ``material`` / ``color`` get one filament per distinct stripped
+   ``(material, color)`` pair. An existing filament of the same name is reused only
+   if its ``color_hex`` matches, otherwise the name gets ``" (2)"``, ``" (3)"``, ...
 5. All other parts keep ``filament=None``.
 
-Hex colors are stored upper-case without ``"#"``; anything that is not exactly six
-hex digits is stored as ``""``. Names are truncated so that any suffix fits into
+Hex colors are stored upper-case without ``"#"``. Accepted inputs: ``RRGGBB``,
+``#RRGGBB`` and 7 hex digits without ``"#"`` (an ``RRGGBBAA`` value the old view cut
+to 7 characters; the first six are kept). Anything else is stored as ``""``. Names are truncated so that any suffix fits into
 the 255-character unique ``Filament.name``.
 """
 
@@ -31,19 +34,30 @@ logger = logging.getLogger(__name__)
 NAME_MAX_LENGTH = 255
 UPDATE_CHUNK_SIZE = 500
 HEX_RE = re.compile(r"[0-9A-Fa-f]{6}")
+TRUNCATED_RGBA_RE = re.compile(r"[0-9A-Fa-f]{7}")
 
 
 def _normalize_hex(value: str | None) -> str:
-    """Return ``value`` as upper-case 6-digit hex without ``"#"``, or ``""`` if it is not one."""
+    """Return ``value`` as upper-case 6-digit hex without ``"#"``, or ``""`` if it is not one.
+
+    ``RRGGBB`` and ``#RRGGBB`` are accepted as is; 7 hex digits without ``"#"`` are a
+    Spoolman ``RRGGBBAA`` value truncated by the old 7-character field, so the
+    first six (the RGB part) are kept.
+    """
     text = (value or "").strip()
     if text.startswith("#"):
         text = text[1:]
+    elif TRUNCATED_RGBA_RE.fullmatch(text):
+        text = text[:6]
     return text.upper() if HEX_RE.fullmatch(text) else ""
 
 
 def _fit(base: str, suffix: str = "") -> str:
-    """Join ``base`` and ``suffix``, truncating ``base`` so the result fits ``Filament.name``."""
-    return f"{base[: NAME_MAX_LENGTH - len(suffix)]}{suffix}"
+    """Join ``base`` and ``suffix``, truncating ``base`` so the result fits ``Filament.name``.
+
+    The truncated base is right-stripped so a cut after a space gives no double space.
+    """
+    return f"{base[: NAME_MAX_LENGTH - len(suffix)].rstrip()}{suffix}"
 
 
 def _numbered(base: str, first_suffix: str = "") -> Iterator[str]:
@@ -95,7 +109,7 @@ def migrate_forward(apps, schema_editor) -> None:
         mapped_ids.add(sid)
         unlinked.filter(spoolman_filament_id=sid).update(filament_id=filament_id)
 
-    # Rule 3: parts with an unmapped Spoolman id stay empty -> log them.
+    # Rule 3: parts with an unmapped Spoolman id -> log them, then they fall through to rule 4.
     orphan_pks = list(
         unlinked.filter(spoolman_filament_id__isnull=False)
         .exclude(spoolman_filament_id__in=mapped_ids)
@@ -104,15 +118,16 @@ def migrate_forward(apps, schema_editor) -> None:
     )
     if orphan_pks:
         logger.warning(
-            "Filament migration: %d part(s) reference a Spoolman filament without mapping and keep no "
-            "filament: pks %s",
+            "Filament migration: %d part(s) reference a Spoolman filament without mapping; they get a "
+            "filament from their material/color text if any, otherwise none: pks %s",
             len(orphan_pks),
             orphan_pks,
         )
 
-    # Rule 4 (+ 5): free material / color texts -> one filament per distinct pair.
+    # Rule 4 (+ 5): free material / color texts -> one filament per distinct pair. ``unlinked`` is
+    # lazy, so the parts linked by rule 2 are gone; what is left has no or an unmapped Spoolman id.
     pairs: dict[tuple[str, str], list[int]] = {}
-    free_parts = unlinked.filter(spoolman_filament_id__isnull=True).order_by("pk")
+    free_parts = unlinked.order_by("pk")
     for pk, material, color in free_parts.values_list("pk", "material", "color"):
         key = ((material or "").strip(), (color or "").strip())
         if any(key):
@@ -121,6 +136,9 @@ def migrate_forward(apps, schema_editor) -> None:
     for (material, color), part_pks in pairs.items():
         base = " ".join(v for v in (material, color) if v)
         color_hex = _normalize_hex(color)
+        # Reuse is allowed at every step of the chain, not only for ``base``: two pairs with the
+        # same name and hex (e.g. ("PLA", "red") and ("PLA red", "")) that both get pushed to
+        # "PLA red (2)" share one filament instead of producing "(2)" and "(3)".
         for candidate in _numbered(base):
             existing = filaments.get(candidate)
             if existing is None:
