@@ -13,7 +13,7 @@ This page describes the internal architecture of LayerNexus for contributors and
 | **Static Files** | WhiteNoise with compressed manifest storage |
 | **Deployment** | Docker + Docker Compose, Gunicorn |
 | **CI/CD** | GitHub Actions |
-| **External Services** | OrcaSlicer API, Klipper/Moonraker, Spoolman |
+| **External Services** | OrcaSlicer API, Klipper/Moonraker |
 
 ---
 
@@ -46,7 +46,7 @@ LayerNexus/
 │   │   ├── orca_profiles.py   # OrcaFilamentProfile, OrcaPrintPreset, OrcaMachineProfile
 │   │   ├── documents.py       # ProjectDocument, FileVersion
 │   │   ├── hardware.py        # HardwarePart, ProjectHardware
-│   │   └── spoolman.py        # SpoolmanFilamentMapping
+│   │   └── filaments.py       # Filament (built-in catalog)
 │   │
 │   ├── views/                 # Class-based views
 │   │   ├── auth.py            # Registration, login, profile
@@ -59,7 +59,7 @@ LayerNexus/
 │   │   ├── orca_profiles.py   # OrcaSlicer profile import/management
 │   │   ├── documents.py       # Project document upload
 │   │   ├── hardware.py        # Hardware catalog and assignment
-│   │   ├── materials.py       # Material/filament views
+│   │   ├── filaments.py       # Filament catalog views
 │   │   └── helpers.py         # Shared view utilities
 │   │
 │   ├── forms/                 # Django ModelForms
@@ -67,7 +67,6 @@ LayerNexus/
 │   ├── services/              # External API clients
 │   │   ├── orcaslicer.py      # OrcaSlicer API client
 │   │   ├── moonraker.py       # Klipper/Moonraker API client
-│   │   ├── spoolman.py        # Spoolman API client
 │   │   ├── profile_import.py  # OrcaSlicer profile import logic
 │   │   ├── gcode_thumbnail.py # G-code thumbnail extraction
 │   │   └── threemf.py         # 3MF file parsing
@@ -100,7 +99,7 @@ Three Django groups are created automatically:
 | Group | Permissions |
 |---|---|
 | **Admin** | All permissions + `auth.change_user` |
-| **Operator** | `can_manage_printers`, `can_control_printer`, `can_manage_print_queue`, `can_dequeue_job`, `can_manage_orca_profiles`, `can_manage_filament_mappings` |
+| **Operator** | `can_manage_printers`, `can_control_printer`, `can_manage_print_queue`, `can_dequeue_job`, `can_manage_orca_profiles`, `can_manage_filaments` |
 | **Designer** | `can_manage_projects`, `can_manage_print_queue`, `can_dequeue_job` |
 
 ### Permission Mixins
@@ -126,8 +125,8 @@ class PrinterControlMixin(RoleRequiredMixin):
 class OrcaProfileManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_orca_profiles"
 
-class FilamentMappingManageMixin(RoleRequiredMixin):
-    permission_required = "core.can_manage_filament_mappings"
+class FilamentManageMixin(RoleRequiredMixin):
+    permission_required = "core.can_manage_filaments"
 
 class QueueManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_print_queue"
@@ -154,12 +153,6 @@ All external API integrations are encapsulated in `core/services/`:
 - Starts, pauses, and cancels prints
 - Monitors printer status
 - Configured per-printer via `PrinterProfile.moonraker_url`
-
-### Spoolman Client (`spoolman.py`)
-
-- Fetches spool inventory and filament details
-- Provides filament selection for parts
-- Configured via `SPOOLMAN_URL`
 
 ### Design Principles
 
@@ -234,7 +227,7 @@ OrcaMachineProfile
 OrcaFilamentProfile
 OrcaPrintPreset
 
-SpoolmanFilamentMapping → Part
+Filament → Part
 ```
 
 ---

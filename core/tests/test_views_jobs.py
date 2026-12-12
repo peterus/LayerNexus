@@ -7,6 +7,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from core.models import (
+    Filament,
     OrcaMachineProfile,
     OrcaPrintPreset,
     Part,
@@ -152,22 +153,24 @@ class CreateJobsFromProjectViewTests(TestDataMixin, TestCase):
         # Both parts in the job
         self.assertEqual(job.job_parts.count(), 2)
 
-    def test_creates_multiple_jobs_for_different_filaments(self):
-        """Parts with different spoolman_filament_id create separate jobs."""
-        self.part.spoolman_filament_id = 10
+    def test_create_jobs_groups_by_filament(self):
+        """Parts with different filaments create separate jobs."""
+        self.part.filament = Filament.objects.create(name="Red PLA", color_hex="FF0000")
         self.part.save()
 
         Part.objects.create(
             project=self.project,
             quantity=1,
             name="Part Two",
-            spoolman_filament_id=20,
+            filament=Filament.objects.create(name="Blue PETG", color_hex="0000FF"),
             stl_file=SimpleUploadedFile("part2.stl", b"solid part2"),
         )
         resp = self.client.post(self._url())
         self.assertEqual(resp.status_code, 302)
         jobs = PrintJob.objects.filter(created_by=self.user)
         self.assertEqual(jobs.count(), 2)
+        self.assertEqual(sum("Red PLA" in j.name for j in jobs), 1)
+        self.assertEqual(sum("Blue PETG" in j.name for j in jobs), 1)
 
     def test_skips_parts_without_stl(self):
         """Parts without an STL file are not added to any job."""
@@ -274,13 +277,13 @@ class CreateJobsFromProjectViewTests(TestDataMixin, TestCase):
 
     def test_redirects_to_project_when_multiple(self):
         """When multiple jobs are created, redirect to the project."""
-        self.part.spoolman_filament_id = 10
+        self.part.filament = Filament.objects.create(name="Red PLA", color_hex="FF0000")
         self.part.save()
         Part.objects.create(
             project=self.project,
             quantity=1,
             name="Part Two",
-            spoolman_filament_id=20,
+            filament=Filament.objects.create(name="Blue PETG", color_hex="0000FF"),
             stl_file=SimpleUploadedFile("part2.stl", b"solid part2"),
         )
         resp = self.client.post(self._url())
@@ -383,6 +386,19 @@ class JobDetailEffectivePresetTests(TestCase):
         resp = self.client.get(reverse("core:printjob_detail", kwargs={"pk": job.pk}))
         self.assertEqual(resp.context["effective_print_preset"], job_preset)
 
+    def test_detail_shows_catalog_filament(self):
+        from django.contrib.auth.models import User
+
+        filament = Filament.objects.create(name="Galaxy Black PLA", color_hex="112233")
+        project = Project.objects.create(name="Proj")
+        part = Part.objects.create(project=project, quantity=1, name="p", filament=filament)
+        job = PrintJob.objects.create(name="J")
+        PrintJobPart.objects.create(print_job=job, part=part, quantity=1)
+        self.client.force_login(User.objects.create_user("viewer2", password="pw"))
+        resp = self.client.get(reverse("core:printjob_detail", kwargs={"pk": job.pk}))
+        self.assertEqual(resp.context["job_filament"], filament)
+        self.assertContains(resp, "Galaxy Black PLA")
+
 
 class AddPartToJobCompatibilityTests(TestDataMixin, TestCase):
     """Add-to-job uses the resolved/pinned preset for compatibility and validation."""
@@ -420,6 +436,24 @@ class AddPartToJobCompatibilityTests(TestDataMixin, TestCase):
         resp = self.client.post(self._url(part_b), {"job": job.pk, "quantity": 1})
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(job.job_parts.filter(part=part_b).exists())
+
+    def test_add_part_with_other_filament_is_blocked(self):
+        preset = self._preset("PF")
+        self.project.default_print_preset = preset
+        self.project.save()
+        red = Filament.objects.create(name="Red", color_hex="FF0000")
+        blue = Filament.objects.create(name="Blue", color_hex="0000FF")
+        part_red = Part.objects.create(
+            project=self.project, quantity=1, name="r", filament=red, stl_file=SimpleUploadedFile("r.stl", b"solid")
+        )
+        part_blue = Part.objects.create(
+            project=self.project, quantity=1, name="b", filament=blue, stl_file=SimpleUploadedFile("b.stl", b"solid")
+        )
+        job = PrintJob.objects.create(name="J", status=PrintJob.STATUS_DRAFT, created_by=self.user, print_preset=preset)
+        PrintJobPart.objects.create(print_job=job, part=part_red, quantity=1)
+        resp = self.client.post(self._url(part_blue), {"job": job.pk, "quantity": 1})
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(job.job_parts.filter(part=part_blue).exists())
 
     def test_empty_draft_gets_pinned_on_add(self):
         from core.models import Project

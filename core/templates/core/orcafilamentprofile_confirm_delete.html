@@ -10,5 +10,5 @@
   </ol>
 </nav>
 {% url 'core:orcafilamentprofile_list' as cancel %}
-{% include "core/includes/_confirm_delete.html" with object_name=object.name object_type="Filament Profile" cancel_url=cancel warning_message="This action cannot be undone. Any Spoolman filament mappings referencing this profile will lose their association." %}
+{% include "core/includes/_confirm_delete.html" with object_name=object.name object_type="Filament Profile" cancel_url=cancel warning_message="This action cannot be undone. Any filaments in the catalog using this profile will lose their association." %}
 {% endblock %}

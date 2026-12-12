@@ -1,10 +1,8 @@
 """Part views for the LayerNexus application."""
 
-import json
 import logging
 
 from django import forms as django_forms
-from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
@@ -23,9 +21,7 @@ from core.models import (
     PrintedPartRecord,
     PrintJob,
     Project,
-    SpoolmanFilamentMapping,
 )
-from core.services.spoolman import SpoolmanClient, SpoolmanError
 from core.views.helpers import _requeue_stale_estimates, _trigger_part_estimation
 
 logger = logging.getLogger(__name__)
@@ -42,70 +38,6 @@ __all__ = [
 ]
 
 
-class _SpoolmanFilamentMixin:
-    """Shared logic for populating Spoolman filament dropdown on Part forms."""
-
-    _spoolman_configured = False
-    _spoolman_filaments: dict = {}
-    _spoolman_colors: dict = {}
-
-    def populate_spoolman_filaments(self, form):
-        """Populate the spoolman_filament_id field with Spoolman filament types."""
-        spoolman_url = settings.SPOOLMAN_URL
-        if not spoolman_url:
-            self._spoolman_configured = False
-            self._spoolman_filaments = {}
-            self._spoolman_colors = {}
-            return
-        try:
-            client = SpoolmanClient(spoolman_url)
-            filaments = client.get_filaments()
-            choices = [("", "— Select Filament Type —")]
-            colors: dict[str, str] = {}
-            for f in filaments:
-                vendor = f.get("vendor", {}) or {}
-                vendor_name = vendor.get("name", "")
-                name = f.get("name", f"Filament #{f['id']}")
-                material = f.get("material", "")
-                color_hex = (f.get("color_hex") or "")[:7]
-                label = f"{vendor_name} - {name}" if vendor_name else name
-                if material:
-                    label += f" ({material})"
-                choices.append((f["id"], label))
-                if color_hex:
-                    colors[str(f["id"])] = color_hex
-            form.fields["spoolman_filament_id"].widget = django_forms.Select(
-                choices=choices,
-                attrs={"class": "form-select"},
-            )
-            self._spoolman_configured = True
-            self._spoolman_filaments = {f["id"]: f for f in filaments}
-            self._spoolman_colors = colors
-        except SpoolmanError:
-            self._spoolman_configured = False
-            self._spoolman_filaments = {}
-            self._spoolman_colors = {}
-
-    def apply_spoolman_filament(self, form):
-        """Auto-fill color/material from the selected Spoolman filament.
-
-        Also updates the cached color on the SpoolmanFilamentMapping so that
-        the filament requirements display always reflects the current Spoolman
-        color, even for parts created before a color change.
-        """
-        filament_id = form.cleaned_data.get("spoolman_filament_id")
-        if filament_id and self._spoolman_filaments:
-            fil = self._spoolman_filaments.get(filament_id, {})
-            if fil:
-                color_hex = (fil.get("color_hex") or "")[:7]
-                form.instance.color = color_hex
-                form.instance.material = fil.get("material", "")
-                # Keep the mapping's cached color in sync
-                SpoolmanFilamentMapping.objects.filter(
-                    spoolman_filament_id=filament_id,
-                ).update(spoolman_color_hex=color_hex)
-
-
 class PartDetailView(LoginRequiredMixin, DetailView):
     """Show details of a single part."""
 
@@ -115,7 +47,7 @@ class PartDetailView(LoginRequiredMixin, DetailView):
 
     def get_queryset(self) -> QuerySet[Part]:
         """Load the part with everything its printed quantity and print sources need (no N+1)."""
-        return Part.objects.prefetch_related(
+        return Part.objects.select_related("filament__orca_filament_profile").prefetch_related(
             *Part.printed_quantity_prefetch_lookups(with_authors=True), "job_entries__print_job__plates__queue_entries"
         )
 
@@ -132,7 +64,7 @@ class PartDetailView(LoginRequiredMixin, DetailView):
         # pinned preset is the part's effective (bottom-up resolved) preset, and whose
         # filament matches.  Adding to a sliced job puts it back to draft.
         allowed_preset_ids = {part.effective_print_preset_id} - {None}
-        effective_filament_id = part.spoolman_filament_id
+        effective_filament_id = part.filament_id
 
         draft_jobs = PrintJob.objects.contents_editable().prefetch_related("job_parts__part")
 
@@ -143,7 +75,7 @@ class PartDetailView(LoginRequiredMixin, DetailView):
                 # Empty job is always compatible (it will be pinned when the part is added).
                 compatible_jobs.append(job)
                 continue
-            filament_ok = all(jp.part.spoolman_filament_id == effective_filament_id for jp in job_parts)
+            filament_ok = all(jp.part.filament_id == effective_filament_id for jp in job_parts)
             if job.print_preset_id is not None:
                 preset_ok = job.print_preset_id in allowed_preset_ids
             else:
@@ -156,16 +88,6 @@ class PartDetailView(LoginRequiredMixin, DetailView):
         # One row per job (PrintJobPart is unique per job+part); plate count as an annotation, no N+1.
         context["part_jobs"] = part.print_jobs.with_display_status().annotate(n_plates=Count("plates"))
 
-        # Spoolman filament name lookup
-        spoolman_filament_name = ""
-        if part.spoolman_filament_id:
-            mapping = SpoolmanFilamentMapping.objects.filter(
-                spoolman_filament_id=part.spoolman_filament_id,
-            ).first()
-            if mapping and mapping.spoolman_filament_name:
-                spoolman_filament_name = mapping.spoolman_filament_name
-        context["spoolman_filament_name"] = spoolman_filament_name
-
         context["ancestors"] = part.project.ancestors()
         context["printed_plates"] = part.printed_plates()
         context["printed_records"] = part.printed_records.all()
@@ -174,7 +96,7 @@ class PartDetailView(LoginRequiredMixin, DetailView):
         return context
 
 
-class PartCreateView(_SpoolmanFilamentMixin, ProjectManageMixin, CreateView):
+class PartCreateView(ProjectManageMixin, CreateView):
     """Create a new part within a project."""
 
     model = Part
@@ -192,12 +114,9 @@ class PartCreateView(_SpoolmanFilamentMixin, ProjectManageMixin, CreateView):
             state=OrcaPrintPreset.STATE_RESOLVED,
             instantiation=True,
         )
-        # Spoolman filament choices
-        self.populate_spoolman_filaments(form)
         return form
 
     def form_valid(self, form):
-        self.apply_spoolman_filament(form)
         form.instance.project = self.project
 
         response = super().form_valid(form)
@@ -217,13 +136,10 @@ class PartCreateView(_SpoolmanFilamentMixin, ProjectManageMixin, CreateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["project"] = self.project
-        context["spoolman_configured"] = self._spoolman_configured
-        context["spoolman_colors"] = self._spoolman_colors
-        context["spoolman_colors_json"] = json.dumps(self._spoolman_colors)
         return context
 
 
-class PartUpdateView(_SpoolmanFilamentMixin, ProjectManageMixin, UpdateView):
+class PartUpdateView(ProjectManageMixin, UpdateView):
     """Update an existing part."""
 
     model = Part
@@ -236,20 +152,17 @@ class PartUpdateView(_SpoolmanFilamentMixin, ProjectManageMixin, UpdateView):
             state=OrcaPrintPreset.STATE_RESOLVED,
             instantiation=True,
         )
-        # Spoolman filament choices
-        self.populate_spoolman_filaments(form)
         return form
 
     def get_success_url(self):
         return reverse_lazy("core:part_detail", kwargs={"pk": self.object.pk})
 
     def form_valid(self, form):
-        self.apply_spoolman_filament(form)
 
         # Check if STL or preset changed — re-estimate if so
         stl_changed = "stl_file" in form.changed_data
         preset_changed = "print_preset" in form.changed_data
-        filament_changed = "spoolman_filament_id" in form.changed_data
+        filament_changed = "filament" in form.changed_data
         needs_re_estimate = stl_changed or preset_changed or filament_changed
         # Compare stored values: changed_data also flags a project key that was simply omitted.
         moved = form.initial.get("project") != self.object.project_id
@@ -270,9 +183,6 @@ class PartUpdateView(_SpoolmanFilamentMixin, ProjectManageMixin, UpdateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["project"] = self.object.project
-        context["spoolman_configured"] = self._spoolman_configured
-        context["spoolman_colors"] = self._spoolman_colors
-        context["spoolman_colors_json"] = json.dumps(self._spoolman_colors)
         return context
 
 

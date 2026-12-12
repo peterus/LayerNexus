@@ -6,7 +6,7 @@ from django.contrib.auth.models import Group, User
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core.models import Part, Project
+from core.models import Filament, Part, Project
 
 
 def _results(data: object) -> list:
@@ -34,15 +34,15 @@ class ApiSearchTests(APITestCase):
         names = [p["name"] for p in _results(resp.data)]
         self.assertEqual(names, ["Mars Rover"])
 
-    def test_part_search_by_name_and_material(self) -> None:
-        """?search matches part name or material."""
+    def test_part_search_by_name_and_filament(self) -> None:
+        """?search matches part name or filament name."""
         project = Project.objects.create(name="Rover")
-        Part.objects.create(project=project, name="Bracket", material="PLA")
-        Part.objects.create(project=project, name="Gear", material="PETG")
+        Part.objects.create(project=project, name="Bracket", filament=Filament.objects.create(name="PLA basic"))
+        Part.objects.create(project=project, name="Gear", filament=Filament.objects.create(name="PETG basic"))
         by_name = self.client.get("/api/v1/parts/?search=bracket")
         self.assertEqual([p["name"] for p in _results(by_name.data)], ["Bracket"])
-        by_material = self.client.get("/api/v1/parts/?search=petg")
-        self.assertEqual([p["name"] for p in _results(by_material.data)], ["Gear"])
+        by_filament = self.client.get("/api/v1/parts/?search=petg")
+        self.assertEqual([p["name"] for p in _results(by_filament.data)], ["Gear"])
 
 
 class ApiDuplicateRemovedTests(APITestCase):

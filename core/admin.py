@@ -12,6 +12,7 @@ from django.http import HttpRequest
 
 from .models import (
     CostProfile,
+    Filament,
     FileVersion,
     HardwarePart,
     HardwareShoppingItem,
@@ -32,8 +33,8 @@ from .models import (
     ProjectDocument,
     ProjectHardware,
     ScheduledQueueStart,
-    SpoolmanFilamentMapping,
 )
+from .views.helpers import _requeue_stale_estimates
 
 
 class ProjectHardwareInline(admin.TabularInline):
@@ -201,8 +202,8 @@ class ProjectAdmin(_UnfinishedJobDeleteGuardMixin, admin.ModelAdmin):
 
 @admin.register(Part)
 class PartAdmin(_UnfinishedJobDeleteGuardMixin, admin.ModelAdmin):
-    list_display = ("name", "project", "quantity", "color", "material", "created_at")
-    list_filter = ("color", "material")
+    list_display = ("name", "project", "quantity", "filament", "created_at")
+    list_filter = ("filament",)
     search_fields = ("name",)
 
     @staticmethod
@@ -663,16 +664,20 @@ class FileVersionAdmin(admin.ModelAdmin):
     list_filter = ("file_type",)
 
 
-@admin.register(SpoolmanFilamentMapping)
-class SpoolmanFilamentMappingAdmin(admin.ModelAdmin):
-    list_display = (
-        "spoolman_filament_id",
-        "spoolman_filament_name",
-        "orca_filament_profile",
-        "created_by",
-    )
-    list_filter = ("created_by",)
-    search_fields = ("spoolman_filament_name",)
+@admin.register(Filament)
+class FilamentAdmin(admin.ModelAdmin):
+    list_display = ("name", "color_hex", "orca_filament_profile", "is_active")
+    list_filter = ("is_active",)
+    search_fields = ("name",)
+
+    def save_model(self, request: HttpRequest, obj: Filament, form: forms.ModelForm, change: bool) -> None:
+        """Save the filament and re-queue its parts' estimates when the Orca profile changed.
+
+        Mirrors ``FilamentUpdateView`` so the admin does not leave stale estimates behind.
+        """
+        super().save_model(request, obj, form, change)
+        if change and "orca_filament_profile" in form.changed_data:
+            _requeue_stale_estimates(obj.parts.select_related("project"), force=True)
 
 
 @admin.register(ProjectDocument)

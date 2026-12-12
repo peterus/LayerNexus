@@ -1,10 +1,13 @@
 """Tests for part-related views."""
 
+from unittest import mock
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from core.models import (
+    Filament,
     OrcaPrintPreset,
     Part,
     PrintedPartRecord,
@@ -74,7 +77,7 @@ class PartViewTests(TestDataMixin, TestCase):
     def test_part_create_post(self):
         resp = self.client.post(
             reverse("core:part_create", args=[self.project.pk]),
-            {"name": "New Part", "quantity": 2, "color": "blue", "material": "PETG"},
+            {"name": "New Part", "quantity": 2},
         )
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(Part.objects.filter(name="New Part").exists())
@@ -82,7 +85,7 @@ class PartViewTests(TestDataMixin, TestCase):
     def test_part_create_sets_project_and_quantity(self):
         resp = self.client.post(
             reverse("core:part_create", args=[self.project.pk]),
-            {"name": "Five", "quantity": 5, "color": "blue", "material": "PETG"},
+            {"name": "Five", "quantity": 5},
         )
         self.assertEqual(resp.status_code, 302)
         part = Part.objects.get(name="Five")
@@ -111,18 +114,97 @@ class PartViewTests(TestDataMixin, TestCase):
                 "name": "Updated Part",
                 "project": self.project.pk,
                 "quantity": 5,
-                "color": "green",
-                "material": "PLA",
             },
         )
         self.assertEqual(resp.status_code, 302)
         self.part.refresh_from_db()
         self.assertEqual(self.part.name, "Updated Part")
 
+    def test_part_form_offers_only_active_filaments(self):
+        active = Filament.objects.create(name="Active PLA", color_hex="112233")
+        Filament.objects.create(name="Retired PLA", color_hex="445566", is_active=False)
+        for url in (
+            reverse("core:part_create", args=[self.project.pk]),
+            reverse("core:part_update", args=[self.part.pk]),
+        ):
+            form = self.client.get(url).context["form"]
+            self.assertEqual(list(form.fields["filament"].queryset), [active])
+            self.assertFalse(form.fields["filament"].required)
+            self.assertEqual(form.fields["filament"].label, "Filament")
+
+    def test_part_form_keeps_inactive_current_filament(self):
+        retired = Filament.objects.create(name="Retired PLA", color_hex="445566", is_active=False)
+        active = Filament.objects.create(name="Active PLA", color_hex="112233")
+        self.part.filament = retired
+        self.part.save()
+        resp = self.client.get(reverse("core:part_update", args=[self.part.pk]))
+        self.assertEqual(set(resp.context["form"].fields["filament"].queryset), {retired, active})
+        self.assertContains(resp, "Retired PLA")
+        # Saving without touching the filament keeps it.
+        post = self.client.post(
+            reverse("core:part_update", args=[self.part.pk]),
+            {"name": self.part.name, "quantity": 3, "filament": retired.pk},
+        )
+        self.assertEqual(post.status_code, 302)
+        self.part.refresh_from_db()
+        self.assertEqual(self.part.filament, retired)
+
+    def test_part_form_rejects_other_inactive_filament(self):
+        retired = Filament.objects.create(name="Retired PLA", color_hex="445566", is_active=False)
+        resp = self.client.post(
+            reverse("core:part_update", args=[self.part.pk]),
+            {"name": self.part.name, "quantity": 3, "filament": retired.pk},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("filament", resp.context["form"].errors)
+
+    def test_part_create_rejects_inactive_filament(self):
+        retired = Filament.objects.create(name="Retired PLA", color_hex="445566", is_active=False)
+        resp = self.client.post(
+            reverse("core:part_create", args=[self.project.pk]), {"name": "R", "quantity": 1, "filament": retired.pk}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("filament", resp.context["form"].errors)
+        self.assertFalse(Part.objects.filter(name="R").exists())
+
+    def test_part_create_with_filament(self):
+        fil = Filament.objects.create(name="Active PLA", color_hex="112233")
+        self.client.post(
+            reverse("core:part_create", args=[self.project.pk]), {"name": "F", "quantity": 1, "filament": fil.pk}
+        )
+        self.assertEqual(Part.objects.get(name="F").filament, fil)
+
+    def test_part_form_has_no_inline_script(self):
+        Filament.objects.create(name="Active PLA", color_hex="112233")
+        resp = self.client.get(reverse("core:part_create", args=[self.project.pk]))
+        self.assertNotContains(resp, "updateFilamentDot")
+
+    def test_part_detail_shows_filament_swatch(self):
+        self.part.filament = Filament.objects.create(name="Galaxy Black PLA", color_hex="112233")
+        self.part.save()
+        resp = self.client.get(reverse("core:part_detail", args=[self.part.pk]))
+        self.assertContains(resp, "Galaxy Black PLA")
+        self.assertContains(resp, "background:#112233")
+
+    def test_filament_change_triggers_reestimate(self):
+        fil = Filament.objects.create(name="Active PLA", color_hex="112233")
+        with mock.patch("core.views.parts._trigger_part_estimation", return_value=True) as trigger:
+            self.client.post(
+                reverse("core:part_update", args=[self.part.pk]),
+                {"name": self.part.name, "quantity": 3, "filament": fil.pk},
+            )
+            self.assertEqual(trigger.call_count, 1)
+            trigger.reset_mock()
+            self.client.post(
+                reverse("core:part_update", args=[self.part.pk]),
+                {"name": self.part.name, "quantity": 3, "filament": fil.pk},
+            )
+            self.assertEqual(trigger.call_count, 0)
+
     def test_part_update_quantity(self):
         resp = self.client.post(
             reverse("core:part_update", args=[self.part.pk]),
-            {"name": self.part.name, "project": self.project.pk, "quantity": 7, "color": "red", "material": "PLA"},
+            {"name": self.part.name, "project": self.project.pk, "quantity": 7},
         )
         self.assertEqual(resp.status_code, 302)
         self.part.refresh_from_db()

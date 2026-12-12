@@ -149,11 +149,14 @@ Parts represent individual 3D-printable components within a project.
 | **Name** | Part name |
 | **STL File** | Upload the STL file |
 | **Quantity** | Number of copies needed |
-| **Color** | Part color (auto-populated from Spoolman) |
-| **Material** | Filament material (auto-populated from Spoolman) |
+| **Filament** | Filament from the built-in catalog (optional; the color and material come from it) |
 | **Filament Usage** | Estimated filament in grams (updated after slicing) |
 
 4. Click **Save**.
+
+### Filament Catalog
+
+Filaments are managed in the built-in catalog (**Filaments** in the navigation). Each entry has a name, a color and an optional OrcaSlicer filament profile, which also determines the material. Admins and Operators can add, edit and deactivate filaments; Designers can view the catalog and pick a filament per part. Deactivated filaments stay on the parts that already use them but cannot be chosen for other parts, and a filament that is still used by parts cannot be deleted.
 
 ### 3D Preview
 

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% load core_tags %}
+
+{% block title %}Filaments — {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h1 class="h3 mb-0"><i class="bi bi-moisture me-2"></i>Filaments</h1>
+  {% if perms.core.can_manage_filaments %}
+  <a href="{% url 'core:filament_create' %}" class="btn btn-primary">
+    <i class="bi bi-plus-lg me-1"></i>New Filament
+  </a>
+  {% endif %}
+</div>
+
+<p class="text-body-secondary">Filament catalog. Each filament links a color to the OrcaSlicer filament profile used for slicing.</p>
+
+{% if filaments %}
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Material</th>
+          <th>Orca profile</th>
+          <th class="text-end">Parts</th>
+          <th>Status</th>
+          {% if perms.core.can_manage_filaments %}<th class="text-end">Actions</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in filaments %}
+        <tr>
+          <td>
+            {% with hex=f.css_hex|safe_hex %}{% if hex %}<span class="filament-swatch" style="--swatch: {{ hex }}" aria-hidden="true"></span>{% endif %}{% endwith %}
+            {{ f.name }}
+          </td>
+          <td>{{ f.material|default:"—" }}</td>
+          <td>
+            {% if f.orca_filament_profile %}
+            <a href="{% url 'core:orcafilamentprofile_detail' f.orca_filament_profile.pk %}">{{ f.orca_filament_profile.name }}</a>
+            {% else %}—{% endif %}
+          </td>
+          <td class="text-end">{{ f.part_count }}</td>
+          <td>
+            {% if f.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-secondary">Inactive</span>{% endif %}
+          </td>
+          {% if perms.core.can_manage_filaments %}
+          <td class="text-end">
+            <a href="{% url 'core:filament_update' f.pk %}" class="btn btn-sm btn-outline-secondary" title="Edit"><i class="bi bi-pencil"></i></a>
+            <a href="{% url 'core:filament_delete' f.pk %}" class="btn btn-sm btn-outline-danger" title="Delete"><i class="bi bi-trash"></i></a>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">No filaments yet.</div>
+{% endif %}
+{% endblock %}

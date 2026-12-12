@@ -383,3 +383,34 @@ class BuildProgressExpandedTests(TestCase):
         resp = self.client.get(reverse("core:project_detail", args=[self.project.pk]))
         self.assertContains(resp, "buildProgressBody")
         self.assertContains(resp, 'class="collapse show"')
+
+
+class ProjectDetailFilamentTests(TestDataMixin, TestCase):
+    """Filament swatches and requirements on the project page."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.login(username="testuser", password="testpass123")
+
+    def test_project_detail_shows_filament_swatch(self):
+        from core.models import Filament
+
+        self.part.filament = Filament.objects.create(name="Galaxy Black PLA", color_hex="112233")
+        self.part.save()
+        resp = self.client.get(reverse("core:project_detail", args=[self.project.pk]))
+        self.assertContains(resp, "background:#112233")
+        self.assertContains(resp, "Galaxy Black PLA")
+
+    def test_unassigned_requirement_row_says_unassigned(self):
+        resp = self.client.get(reverse("core:project_detail", args=[self.project.pk]))
+        self.assertContains(resp, "Unassigned")
+
+    def test_invalid_hex_never_reaches_style(self):
+        from core.models import Filament
+
+        fil = Filament.objects.create(name="Bad", color_hex="112233")
+        Filament.objects.filter(pk=fil.pk).update(color_hex="red;background:url(x)")
+        self.part.filament = fil
+        self.part.save()
+        resp = self.client.get(reverse("core:project_detail", args=[self.project.pk]))
+        self.assertNotContains(resp, "background:url")

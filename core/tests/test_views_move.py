@@ -43,8 +43,6 @@ class MoveViewTests(_RBACTestBase):
             "name": self.part.name,
             "quantity": self.part.quantity,
             "project": project.pk,
-            "color": "",
-            "material": "",
         }
         data.update(overrides)
         return data
@@ -93,7 +91,8 @@ class MoveViewTests(_RBACTestBase):
         worker.assert_not_called()
 
     def test_move_part_with_changed_preset_requeues(self, worker: mock.Mock) -> None:
-        self.client.post(reverse("core:part_update", args=[self.part.pk]), self._part_data(self.other))
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse("core:part_update", args=[self.part.pk]), self._part_data(self.other))
         self.part.refresh_from_db()
         self.assertEqual(self.part.project, self.other)
         self.assertEqual(self.part.estimation_status, Part.ESTIMATION_PENDING)
@@ -183,7 +182,8 @@ class MoveViewTests(_RBACTestBase):
             estimation_status=Part.ESTIMATION_SUCCESS,
             estimated_with_preset=self.preset_x,
         )
-        self._edit_project(self.sub, self._project_data(self.sub, self.other))
+        with self.captureOnCommitCallbacks(execute=True):
+            self._edit_project(self.sub, self._project_data(self.sub, self.other))
         self.part.refresh_from_db()
         own.refresh_from_db()
         self.assertEqual(self.part.estimation_status, Part.ESTIMATION_PENDING)  # X → Y (inherited)
@@ -197,7 +197,8 @@ class MoveViewTests(_RBACTestBase):
         worker.assert_not_called()
 
     def test_changing_project_preset_requeues_inheriting_parts(self, worker: mock.Mock) -> None:
-        self._edit_project(self.root, self._project_data(self.root, None, default_print_preset=self.preset_y.pk))
+        with self.captureOnCommitCallbacks(execute=True):
+            self._edit_project(self.root, self._project_data(self.root, None, default_print_preset=self.preset_y.pk))
         self.part.refresh_from_db()
         self.assertEqual(self.part.estimation_status, Part.ESTIMATION_PENDING)
         worker.assert_called()
@@ -243,7 +244,8 @@ class MoveViewTests(_RBACTestBase):
                 estimation_status=Part.ESTIMATION_SUCCESS,
                 estimated_with_preset=self.preset_x,
             )
-        self._edit_project(self.sub, self._project_data(self.sub, self.other))
+        with self.captureOnCommitCallbacks(execute=True):
+            self._edit_project(self.sub, self._project_data(self.sub, self.other))
         self.assertEqual(Part.objects.filter(estimation_status=Part.ESTIMATION_PENDING).count(), 4)
         worker.assert_called_once()
 

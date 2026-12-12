@@ -20,7 +20,6 @@ services:
     restart: unless-stopped
     depends_on:
       - orcaslicer
-      - spoolman
 
   worker:
     build:
@@ -66,16 +65,7 @@ services:
       - ./docker/orcaslicer-cli.sh:/usr/local/bin/orcaslicer-cli:ro
     restart: unless-stopped
 
-  spoolman:
-    image: ghcr.io/donkie/spoolman:latest
-    ports:
-      - "7912:8000"
-    volumes:
-      - spoolman_data:/home/app/.local/share/spoolman
-    restart: unless-stopped
-
 volumes:
   media_data:
   db_data:
   orcaslicer_data:
-  spoolman_data:

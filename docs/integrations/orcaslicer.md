@@ -74,4 +74,4 @@ LayerNexus lets OrcaSlicer auto-arrange all parts of a print job. The OrcaSlicer
 ## Next Steps
 
 - [Upload G-code to printers via Moonraker](moonraker.md)
-- [Track filament with Spoolman](spoolman.md)
+- [Set up your filament catalog](../user-guide/projects.md#filament-catalog)

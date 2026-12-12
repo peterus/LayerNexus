@@ -48,28 +48,34 @@ def _trigger_part_estimation(part: Part) -> bool:
     return True
 
 
-def _requeue_stale_estimates(parts: Iterable[Part]) -> int:
-    """Re-queue estimation for copied or moved parts whose effective preset has changed.
+def _requeue_stale_estimates(parts: Iterable[Part], *, force: bool = False) -> int:
+    """Re-queue estimation for parts whose estimate may no longer match their inputs.
 
-    A copied or moved part keeps its estimate. If its effective print preset (resolved
-    bottom-up in the new location) differs from the preset that produced that estimate,
-    the estimate is cleared and the part is queued again (or left at ``none`` if no
-    preset resolves any more). Parts with an unchanged preset keep their estimate. All
-    resets run in one transaction and the worker is started once afterwards.
+    By default (copied or moved parts) a part keeps its estimate unless its effective
+    print preset (resolved bottom-up in the new location) differs from the preset that
+    produced it; then the estimate is cleared and the part is queued again (or left at
+    ``none`` if no preset resolves any more). With ``force`` every part is reset
+    regardless (e.g. its filament's Orca profile changed): estimable parts are queued,
+    all others are cleared. Resets are bulk updates in one transaction and the worker
+    is started once afterwards, so the cost does not grow with the number of parts.
 
     Args:
-        parts: The copied or moved parts.
+        parts: The parts to check (``project`` preselected for efficiency).
+        force: Reset every part instead of only those with a changed preset.
 
     Returns:
         Number of parts that were queued for estimation.
     """
-    count = 0
+    queue_ids: list[int] = []
+    clear_ids: list[int] = []
     project_presets: dict[int, int | None] = {}
     # One shared instance per project, so each ancestor chain is loaded (and cached) once.
     projects: dict[int, Project] = {}
     with transaction.atomic():
         for part in parts:
             if not part.stl_file:
+                if force:
+                    clear_ids.append(part.pk)
                 continue
             part.project = projects.setdefault(part.project_id, part.project)
             if part.print_preset_id is not None:
@@ -78,13 +84,16 @@ def _requeue_stale_estimates(parts: Iterable[Part]) -> int:
                 if part.project_id not in project_presets:
                     project_presets[part.project_id] = part.project.effective_default_print_preset_id
                 effective_id = project_presets[part.project_id]
-            if effective_id == part.estimated_with_preset_id:
+            if not force and effective_id == part.estimated_with_preset_id:
                 continue
-            part.clear_estimate(queued=effective_id is not None)
-            if effective_id is not None:
-                count += 1
-    if count:
-        # Started after the commit so the worker sees the pending parts.
-        _start_orcaslicer_worker()
-        logger.info("Re-queued estimation for %d part(s) with a changed preset", count)
-    return count
+            (queue_ids if effective_id is not None else clear_ids).append(part.pk)
+        if clear_ids:
+            Part.clear_estimates(clear_ids)
+        if queue_ids:
+            Part.clear_estimates(queue_ids, queued=True)
+    if queue_ids:
+        # Started after the commit so the worker sees the pending parts, also when the
+        # caller wraps this in an outer transaction (e.g. the Django admin's save).
+        transaction.on_commit(_start_orcaslicer_worker)
+        logger.info("Re-queued estimation for %d part(s)", len(queue_ids))
+    return len(queue_ids)

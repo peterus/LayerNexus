@@ -2,9 +2,10 @@
 
 from django import forms
 from django.core.files.uploadedfile import UploadedFile
+from django.db.models import Q
 
 from core.forms.projects import path_sorted_choices
-from core.models import Part, PrintedPartRecord, Project
+from core.models import Filament, Part, PrintedPartRecord, Project
 
 __all__ = [
     "PartForm",
@@ -28,15 +29,12 @@ class PartForm(forms.ModelForm):
             "project",
             "quantity",
             "stl_file",
-            "spoolman_filament_id",
-            "color",
-            "material",
+            "filament",
             "print_preset",
             "notes",
         ]
         widgets = {
             "notes": forms.Textarea(attrs={"rows": 3}),
-            "spoolman_filament_id": forms.Select(),
         }
 
     def __init__(self, *args, labels: dict[int, str] | None = None, **kwargs) -> None:
@@ -46,6 +44,7 @@ class PartForm(forms.ModelForm):
             labels: Precomputed :meth:`Project.path_label_map`, to avoid a second scan.
         """
         super().__init__(*args, **kwargs)
+        self._configure_filament_field()
         if self.instance.pk is None:
             del self.fields["project"]
             return
@@ -60,6 +59,16 @@ class PartForm(forms.ModelForm):
         field.choices = path_sorted_choices(
             field.queryset.only("pk", "name"), lambda p: labels.get(p.pk, p.name), field.empty_label
         )
+
+    def _configure_filament_field(self) -> None:
+        """Offer the active catalog filaments plus the part's current one (even if inactive)."""
+        queryset = Filament.objects.active()
+        if self.instance.filament_id is not None:
+            queryset = Filament.objects.filter(Q(is_active=True) | Q(pk=self.instance.filament_id))
+        field = self.fields["filament"]
+        field.queryset = queryset.order_by("name")
+        field.required = False
+        field.label = "Filament"
 
     def clean_project(self) -> Project:
         """Keep the current project when the POST has no ``project`` key; an empty value is an error.

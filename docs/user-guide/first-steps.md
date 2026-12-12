@@ -96,5 +96,5 @@ For managing multiple jobs across multiple printers:
 
 - [Learn about roles and permissions](roles.md)
 - [Manage projects and sub-projects](projects.md)
-- [Set up Spoolman for filament tracking](../integrations/spoolman.md)
+- [Set up your filament catalog](projects.md#filament-catalog)
 - [Set up HTTPS for remote access](../advanced/reverse-proxy.md)

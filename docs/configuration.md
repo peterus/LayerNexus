@@ -28,7 +28,6 @@ These have sensible defaults in the Docker image and usually don't need to be ch
 |---|---|---|
 | `DEBUG` | Set to `1` to see detailed error pages for troubleshooting. | `0` (off) |
 | `ORCASLICER_API_URL` | Where to find the OrcaSlicer API for slicing. | `http://orcaslicer:3000` |
-| `SPOOLMAN_URL` | Where to find Spoolman for filament tracking. | `http://spoolman:8000` |
 | `ALLOW_REGISTRATION` | Whether new users can create accounts themselves. Set to `true` or `false`. | `true` |
 | `LOG_LEVEL` | How much detail to log. Options: `DEBUG`, `INFO`, `WARNING`, `ERROR`. | `INFO` |
 | `DATABASE_PATH` | Where to store the database file. You usually don't need to change this. | `/app/data/db.sqlite3` |
@@ -81,5 +80,5 @@ LayerNexus stores its data in two locations inside the container. Make sure thes
 ## Next Steps
 
 - [First Steps — create your first project](user-guide/first-steps.md)
-- [Connect Spoolman for filament tracking](integrations/spoolman.md)
+- [Set up your filament catalog](user-guide/projects.md#filament-catalog)
 - [Set up HTTPS with a reverse proxy](advanced/reverse-proxy.md)

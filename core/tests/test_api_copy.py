@@ -145,7 +145,8 @@ class ApiCopyRequeueTests(APITestCase):
         )
 
     def test_api_part_copy_requeues_on_preset_change(self, worker: mock.Mock) -> None:
-        resp = self.client.post(f"/api/v1/parts/{self.part.pk}/copy/", {"project": self.other.pk}, format="json")
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(f"/api/v1/parts/{self.part.pk}/copy/", {"project": self.other.pk}, format="json")
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["estimation_status"], Part.ESTIMATION_PENDING)
         worker.assert_called_once()
@@ -160,7 +161,8 @@ class ApiCopyRequeueTests(APITestCase):
         # A sub-project copy without own preset inherits B from its new parent.
         sub = Project.objects.create(name="S", parent=self.root)
         Part.objects.filter(pk=self.part.pk).update(project=sub)
-        resp = self.client.post(f"/api/v1/projects/{sub.pk}/copy/", {"parent": self.other.pk}, format="json")
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(f"/api/v1/projects/{sub.pk}/copy/", {"parent": self.other.pk}, format="json")
         self.assertEqual(resp.status_code, 201)
         new_part = Project.objects.get(pk=resp.data["id"]).parts.get()
         self.assertEqual(new_part.estimation_status, Part.ESTIMATION_PENDING)

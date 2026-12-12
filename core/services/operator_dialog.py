@@ -128,24 +128,21 @@ def _info_dialog(*lines: str, buttons: tuple[DialogButton, ...] = (CLOSE_BUTTON,
 def filament_summary(job: PrintJob) -> str:
     """Describe the filament(s) a job expects, e.g. ``"Filament: PLA Black"``.
 
-    Uses the distinct non-empty material/colour combinations of the job's
-    parts, sorted and joined with ``", "``.
+    Uses the distinct catalog filament names of the job's parts, sorted and
+    joined with ``", "``.
 
     Args:
         job: The print job.
 
     Returns:
         The summary line, or ``"Filament: not specified"`` if no part has a
-        material or colour set.
+        filament set.
     """
-    combos = {
-        " ".join(value for value in (material.strip(), color.strip()) if value)
-        for material, color in job.job_parts.values_list("part__material", "part__color")
-    }
-    combos.discard("")
-    if not combos:
+    names = {name.strip() for name in job.job_parts.values_list("part__filament__name", flat=True) if name}
+    names.discard("")
+    if not names:
         return "Filament: not specified"
-    return f"Filament: {', '.join(sorted(combos))}"
+    return f"Filament: {', '.join(sorted(names))}"
 
 
 def review_dialog(entry: PrintQueue) -> OperatorDialog:

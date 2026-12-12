@@ -106,20 +106,14 @@
         <dl class="row mb-0">
           <dt class="col-sm-5">Filament</dt>
           <dd class="col-sm-7">
-            {% if part.color %}
-            <span class="rounded-circle border d-inline-block me-1" style="width:12px;height:12px;background:#{{ part.color }};vertical-align:middle;" title="#{{ part.color }}"></span>
-            {% endif %}
-            {% if spoolman_filament_name %}
-              {{ spoolman_filament_name }}
-            {% elif part.spoolman_filament_id %}
-              <code>#{{ part.spoolman_filament_id }}</code>
-            {% elif part.material %}
-              {{ part.material }}
+            {% if part.filament %}
+              {% with hex=part.filament.css_hex|safe_hex %}
+              {% if hex %}<span class="rounded-circle border d-inline-block me-1" style="width:12px;height:12px;background:{{ hex }};vertical-align:middle;" title="{{ hex }}"></span>{% endif %}
+              {% endwith %}
+              {{ part.filament.name }}
+              {% if part.filament.material %}<span class="badge bg-secondary bg-opacity-25 text-body ms-1">{{ part.filament.material }}</span>{% endif %}
             {% else %}
               —
-            {% endif %}
-            {% if part.material and spoolman_filament_name %}
-              <span class="badge bg-secondary bg-opacity-25 text-body ms-1">{{ part.material }}</span>
             {% endif %}
           </dd>
           <dt class="col-sm-5">Printed (total)</dt>

@@ -30,7 +30,6 @@ from core.models import (
     PrinterProfile,
     PrintJob,
     Project,
-    SpoolmanFilamentMapping,
 )
 from core.views.helpers import _requeue_stale_estimates, _trigger_part_estimation, _user_projects_qs
 
@@ -88,7 +87,9 @@ class ProjectDetailView(LoginRequiredMixin, DetailView):
         context["filament_requirements"] = project.filament_requirements()
         context["ancestors"] = project.ancestors()
         context["subprojects"] = list(project.subprojects.all())
-        context["parts"] = list(project.parts.all())
+        context["parts"] = list(
+            project.parts.select_related("filament").prefetch_related("filament__orca_filament_profile")
+        )
 
         build_progress = project.build_progress()
         context["build_progress"] = build_progress
@@ -102,22 +103,6 @@ class ProjectDetailView(LoginRequiredMixin, DetailView):
             PrintJob.objects.filter(job_parts__part__project_id__in=subtree_ids).unfinished().exists()
         )
         context["build_progress_expanded"] = build_progress["printed"] > 0 or has_active_job_parts
-
-        # Build filament name and color lookups for part display
-        parts = context["parts"]
-        filament_ids = {p.spoolman_filament_id for p in parts if p.spoolman_filament_id}
-        filament_names: dict[int, str] = {}
-        filament_colors: dict[int, str] = {}
-        if filament_ids:
-            for m in SpoolmanFilamentMapping.objects.filter(
-                spoolman_filament_id__in=filament_ids,
-            ):
-                if m.spoolman_filament_name:
-                    filament_names[m.spoolman_filament_id] = m.spoolman_filament_name
-                if m.spoolman_color_hex:
-                    filament_colors[m.spoolman_filament_id] = m.spoolman_color_hex
-        context["filament_names"] = filament_names
-        context["filament_colors"] = filament_colors
 
         # Effective default print preset (own or inherited from parent)
         effective_preset = project.effective_default_print_preset

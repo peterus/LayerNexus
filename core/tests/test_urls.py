@@ -105,8 +105,9 @@ class URLResolutionTests(TestCase):
     def test_user_create(self):
         self.assertEqual(reverse("core:user_create"), "/users/create/")
 
-    def test_materialprofile_list(self):
-        self.assertEqual(reverse("core:materialprofile_list"), "/materials/")
+    def test_materials_url_removed(self):
+        with self.assertRaises(NoReverseMatch):
+            reverse("core:materialprofile_list")
 
     def test_part_library_url_removed(self):
         with self.assertRaises(NoReverseMatch):

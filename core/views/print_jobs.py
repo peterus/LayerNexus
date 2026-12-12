@@ -22,6 +22,7 @@ from django.views.generic import CreateView, DeleteView, DetailView, ListView, U
 from core.forms import AddPartToJobForm, PrintJobForm
 from core.mixins import RoleRequiredMixin
 from core.models import (
+    Filament,
     OrcaMachineProfile,
     Part,
     PrinterProfile,
@@ -30,9 +31,8 @@ from core.models import (
     PrintJobPlate,
     PrintQueue,
     Project,
-    SpoolmanFilamentMapping,
 )
-from core.services.filament_display import filament_badges, filament_label, mapping_lookup
+from core.services.filament_display import filament_badges, filament_label
 from core.services.queue import QUEUE_EXECUTION_ORDER
 from core.services.slicing_worker import _start_orcaslicer_worker
 
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 # Plain ASCII digits, bounded so int() and the SQLite integer binding cannot overflow.
 _PK_RE = re.compile(r"[0-9]{1,18}")
+
 
 __all__ = [
     "PrintJobListView",
@@ -74,7 +75,7 @@ class PrintJobListView(LoginRequiredMixin, ListView):
     :attr:`PrintJob.display_status`), ``printer`` (pk; jobs with a print
     attempt on that printer), ``project`` (pk of a
     top-level project; a job matches when any of its parts lies in that project's
-    subtree) and ``filament`` (Spoolman filament id, or ``none``
+    subtree) and ``filament`` (catalog filament id, or ``none``
     for jobs with a part that has no filament assigned).  Nothing selected means no filter; invalid
     values are ignored.  Newest jobs come first.
     """
@@ -185,7 +186,7 @@ class PrintJobListView(LoginRequiredMixin, ListView):
         queryset = (
             PrintJob.objects.with_display_status()
             .select_related("machine_profile")
-            .prefetch_related("job_parts__part", "plates")
+            .prefetch_related("job_parts__part__filament", "plates")
         )
         # Join filters go through ``pk__in`` subqueries: no row fan-out, so no ``distinct()``
         # (which would make the database compute the display-status subqueries for every row).
@@ -207,53 +208,29 @@ class PrintJobListView(LoginRequiredMixin, ListView):
                 pk__in=PrintJobPart.objects.filter(part__project_id__in=project_ids).values("print_job_id")
             )
         if filters["filament"]:
-            condition = Q(part__spoolman_filament_id__in=[int(v) for v in filters["filament"] if v != self.no_filament])
+            condition = Q(part__filament_id__in=[int(v) for v in filters["filament"] if v != self.no_filament])
             if self.no_filament in filters["filament"]:
-                condition |= Q(part__spoolman_filament_id__isnull=True)
+                condition |= Q(part__filament_id__isnull=True)
             queryset = queryset.filter(pk__in=PrintJobPart.objects.filter(condition).values("print_job_id"))
         return queryset.order_by("-created_at", "-pk")
 
     def _filament_options(self) -> list[dict[str, str]]:
         """Return the filament filter options: filaments used by any job, plus ``none`` if some part has none."""
-        rows = (
-            PrintJobPart.objects.order_by("part__spoolman_filament_id", "part__material")
-            .values_list("part__spoolman_filament_id", "part__material")
-            .distinct()
-        )
-        materials: dict[int, str] = {}
-        has_none = False
-        for filament_id, material in rows:
-            if filament_id is None:
-                has_none = True
-            elif not materials.get(filament_id):
-                materials[filament_id] = material
-        mappings = mapping_lookup(set(materials))
+        used_ids = set(PrintJobPart.objects.values_list("part__filament_id", flat=True).distinct())
         options = [
-            {
-                "value": str(filament_id),
-                "label": filament_label(
-                    filament_id,
-                    mappings[filament_id].spoolman_filament_name if filament_id in mappings else "",
-                    material,
-                ),
-            }
-            for filament_id, material in materials.items()
+            {"value": str(filament.pk), "label": filament_label(filament)}
+            for filament in Filament.objects.filter(pk__in=used_ids - {None})
         ]
         options.sort(key=lambda option: option["label"].lower())
-        if has_none:
+        if None in used_ids:
             options.append({"value": self.no_filament, "label": "No filament assigned"})
         return options
 
     @staticmethod
     def _attach_filament_badges(jobs: Iterable[PrintJob]) -> None:
-        """Set ``filament_badges`` on each job using one mapping query (parts are already prefetched)."""
-        jobs = list(jobs)
-        ids = {
-            jp.part.spoolman_filament_id for job in jobs for jp in job.job_parts.all() if jp.part.spoolman_filament_id
-        }
-        mappings = mapping_lookup(ids)
+        """Set ``filament_badges`` on each job (parts and their filaments are already prefetched)."""
         for job in jobs:
-            job.filament_badges = filament_badges([jp.part for jp in job.job_parts.all()], mappings)
+            job.filament_badges = filament_badges([jp.part for jp in job.job_parts.all()])
 
     @staticmethod
     def _querystring(filters: dict[str, str | list[str]]) -> str:
@@ -389,24 +366,15 @@ class PrintJobDetailView(LoginRequiredMixin, DetailView):
             context["close_waiting_count"] = sum(1 for plate in plates if plate.state == PrintJobPlate.STATE_WAITING)
 
         # Resolve effective print preset and filament profile from first part
-        first_jp = job.job_parts.select_related("part__print_preset").first()
+        first_jp = job.job_parts.select_related("part__print_preset", "part__filament__orca_filament_profile").first()
         if first_jp:
             # Prefer the preset pinned on the job; fall back to the first
             # part's own preset only for legacy jobs created before pinning existed.
             context["effective_print_preset"] = job.print_preset or first_jp.part.effective_print_preset
-            if first_jp.part.spoolman_filament_id:
-                mapping = (
-                    SpoolmanFilamentMapping.objects.filter(
-                        spoolman_filament_id=first_jp.part.spoolman_filament_id,
-                    )
-                    .select_related("orca_filament_profile")
-                    .first()
-                )
-                if mapping:
-                    context["spoolman_filament_name"] = mapping.spoolman_filament_name or ""
-                    context["filament_profile"] = (
-                        mapping.orca_filament_profile if mapping.orca_filament_profile else None
-                    )
+            filament = first_jp.part.filament
+            if filament is not None:
+                context["job_filament"] = filament
+                context["filament_profile"] = filament.orca_filament_profile
 
         return context
 
@@ -642,9 +610,7 @@ class AddPartToJobView(RoleRequiredMixin, View):
                 if existing_parts:
                     # Compare the resolved incoming preset against the job's pinned preset,
                     # or — for a legacy unpinned job — the existing parts' presets.
-                    filament_conflict = any(
-                        jp.part.spoolman_filament_id != part.spoolman_filament_id for jp in existing_parts
-                    )
+                    filament_conflict = any(jp.part.filament_id != part.filament_id for jp in existing_parts)
                     if job.print_preset_id is not None:
                         preset_conflict = job.print_preset_id != incoming_preset_id
                     else:
@@ -737,14 +703,15 @@ class RemovePartFromJobView(RoleRequiredMixin, View):
 class CreateJobsFromProjectView(RoleRequiredMixin, View):
     """Bulk-create draft print jobs from all eligible parts in a project.
 
-    Groups the subtree's parts by ``(effective_print_preset_id, spoolman_filament_id)``
+    Groups the subtree's parts by ``(effective_print_preset_id, filament_id)``
     so that each job contains only compatible parts.  Each part gets
     ``needed − printed`` copies (``needed`` from the tree multiplier, ``printed``
     = :attr:`Part.printed_quantity`: passed plates, all-plates jobs and manual
     bookings); parts without a model file, without a
     resolvable preset, or with nothing remaining are skipped.
 
-    Each job is named ``"<Project> — <Material / Preset>"``.
+    Each job is named ``"<Project> — <Filament>"`` (the filament part is omitted for parts without
+    one, and a ``" — Group <N>"`` suffix is added when several jobs result).
     """
 
     permission_required = "core.add_printjob"
@@ -778,7 +745,7 @@ class CreateJobsFromProjectView(RoleRequiredMixin, View):
                 continue
             remaining = row["remaining"]
             if remaining > 0:
-                groups[(preset_id, part.spoolman_filament_id)].append((part, remaining))
+                groups[(preset_id, part.filament_id)].append((part, remaining))
 
         if skipped_no_preset:
             messages.warning(
@@ -791,6 +758,9 @@ class CreateJobsFromProjectView(RoleRequiredMixin, View):
             messages.warning(request, "No eligible parts found (all printed, missing model file, or no preset).")
             return redirect("core:project_detail", pk=project.pk)
 
+        filament_names = {
+            f.pk: filament_label(f) for f in Filament.objects.filter(pk__in={fid for _p, fid in groups if fid})
+        }
         jobs_created = 0
         parts_added = 0
 
@@ -798,16 +768,7 @@ class CreateJobsFromProjectView(RoleRequiredMixin, View):
             # Build a descriptive job name
             label_parts: list[str] = [project.name]
             if filament_id:
-                # Use filament name from Spoolman mapping, fall back to material
-                mapping = SpoolmanFilamentMapping.objects.filter(
-                    spoolman_filament_id=filament_id,
-                ).first()
-                filament_name = filament_label(
-                    filament_id,
-                    mapping.spoolman_filament_name if mapping else "",
-                    next((p.material for p, _ in group_parts if p.material), None),
-                )
-                label_parts.append(filament_name)
+                label_parts.append(filament_names[filament_id])
             if len(groups) > 1:
                 label_parts.append(f"Group {jobs_created + 1}")
 

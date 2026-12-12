@@ -51,7 +51,6 @@ services:
     restart: unless-stopped
     depends_on:
       - orcaslicer
-      - spoolman
 
   orcaslicer:
     image: ghcr.io/afkfelix/orca-slicer-api:latest-orca2.3.1
@@ -61,25 +60,16 @@ services:
       - ./docker/orcaslicer-cli.sh:/usr/local/bin/orcaslicer-cli:ro
     restart: unless-stopped
 
-  spoolman:
-    image: ghcr.io/donkie/spoolman:latest
-    ports:
-      - "7912:8000"
-    volumes:
-      - spoolman_data:/home/app/.local/share/spoolman
-    restart: unless-stopped
-
 volumes:
   layernexus_data:
   layernexus_media:
-  spoolman_data:
 ```
 
 !!! tip "Secret Key"
     Replace `change-me-to-something-random` with any long, random string. This is used to keep your sessions secure. A password generator works great for this.
 
 !!! info "Sensible Defaults"
-    The Docker image already includes sensible defaults for `ALLOWED_HOSTS`, `ORCASLICER_API_URL`, `SPOOLMAN_URL`, and more. You only need to set `DJANGO_SECRET_KEY`. See [Configuration](configuration.md) for all available settings.
+    The Docker image already includes sensible defaults for `ALLOWED_HOSTS`, `ORCASLICER_API_URL`, and more. You only need to set `DJANGO_SECRET_KEY`. See [Configuration](configuration.md) for all available settings.
 
 ---
 
@@ -111,5 +101,5 @@ Click **Register** and create your first account.
 ## Next Steps
 
 - :material-book-open-variant: **[First Steps](user-guide/first-steps.md)** — Create your first project and upload parts
-- :material-cog: **[Configuration](configuration.md)** — Customize settings like registration, Spoolman, and more
-- :material-connection: **[Integrations](integrations/orcaslicer.md)** — Learn how to use OrcaSlicer, Moonraker, and Spoolman
+- :material-cog: **[Configuration](configuration.md)** — Customize settings like registration and more
+- :material-connection: **[Integrations](integrations/orcaslicer.md)** — Learn how to use OrcaSlicer and Moonraker

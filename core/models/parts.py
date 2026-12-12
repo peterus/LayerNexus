@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -107,20 +108,13 @@ class Part(models.Model):
         help_text="How many of this part the project needs.",
     )
     stl_file = models.FileField(upload_to="stl_files/", blank=True, null=True)  # also stores 3MF files
-    color = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="Filament color (auto-filled from Spoolman or free text)",
-    )
-    material = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="Material type (auto-filled from Spoolman or free text, e.g. PLA, PETG)",
-    )
-    spoolman_filament_id = models.IntegerField(
+    filament = models.ForeignKey(
+        "Filament",
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
-        help_text="Spoolman filament type ID — links this part to a Spoolman filament",
+        related_name="parts",
+        help_text="Filament from the catalog used to print this part.",
     )
     print_preset = models.ForeignKey(
         "OrcaPrintPreset",
@@ -275,11 +269,21 @@ class Part(models.Model):
         Args:
             queued: Mark the part ``pending`` for the background worker instead of ``none``.
         """
-        Part.objects.filter(pk=self.pk).update(
+        self.clear_estimates([self.pk], queued=queued)
+
+    @classmethod
+    def clear_estimates(cls, pks: Iterable[int], *, queued: bool = False) -> None:
+        """Discard the stored estimate and its provenance for many parts in one query.
+
+        Args:
+            pks: Primary keys of the parts to reset.
+            queued: Mark the parts ``pending`` for the background worker instead of ``none``.
+        """
+        cls.objects.filter(pk__in=list(pks)).update(
             filament_used_grams=None,
             filament_used_meters=None,
             estimated_print_time=None,
-            estimation_status=self.ESTIMATION_PENDING if queued else self.ESTIMATION_NONE,
+            estimation_status=cls.ESTIMATION_PENDING if queued else cls.ESTIMATION_NONE,
             estimation_error="",
             estimated_with_preset=None,
         )
@@ -405,9 +409,7 @@ class Part(models.Model):
             name=self.name,
             quantity=self.quantity,
             stl_file=stl_name,
-            color=self.color,
-            material=self.material,
-            spoolman_filament_id=self.spoolman_filament_id,
+            filament_id=self.filament_id,
             print_preset_id=self.print_preset_id,
             notes=self.notes,
             filament_used_grams=None if missing_file else self.filament_used_grams,
@@ -432,11 +434,6 @@ class Part(models.Model):
         if estimates:
             PrintTimeEstimate.objects.bulk_create(estimates)
         return copy
-
-    @property
-    def color_display(self) -> str:
-        """Display-friendly color string ('—' if not set)."""
-        return self.color or "—"
 
     @staticmethod
     def printed_quantity_prefetch_lookups(prefix: str = "", *, with_authors: bool = False) -> list[str | Prefetch]:

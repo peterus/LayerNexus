@@ -1,7 +1,7 @@
 """Extended RBAC tests for untested permission mixins.
 
 Covers: PrinterControlMixin, QueueManageMixin, QueueDequeueMixin,
-OrcaProfileManageMixin, FilamentMappingManageMixin.
+OrcaProfileManageMixin.
 """
 
 from django.test import override_settings
@@ -229,47 +229,3 @@ class OrcaProfileManageMixinTests(_RBACTestBase):
 
         resp = self.client.get(reverse("core:orcaprintpreset_list"))
         self.assertEqual(resp.status_code, 200)
-
-
-@override_settings(ALLOWED_HOSTS=["testserver"])
-class FilamentMappingManageMixinTests(_RBACTestBase):
-    """Verify FilamentMappingManageMixin restricts filament mapping management.
-
-    Operator and Admin have can_manage_filament_mappings; Designer does NOT.
-    """
-
-    def test_designer_cannot_save_filament_mapping(self):
-        """Designer lacks can_manage_filament_mappings."""
-        self.client.login(username="designer_user", password="testpass123")
-        resp = self.client.post(
-            reverse("core:save_filament_mapping"),
-            {"spoolman_filament_id": "1", "filament_name": "PLA", "orca_filament_profile_id": ""},
-        )
-        self.assertEqual(resp.status_code, 403)
-
-    def test_operator_can_save_filament_mapping(self):
-        """Operator has can_manage_filament_mappings."""
-        self.client.login(username="operator_user", password="testpass123")
-        resp = self.client.post(
-            reverse("core:save_filament_mapping"),
-            {"spoolman_filament_id": "1", "filament_name": "PLA", "orca_filament_profile_id": ""},
-        )
-        # Should not be 403 (may redirect or show success)
-        self.assertNotEqual(resp.status_code, 403)
-
-    def test_admin_can_save_filament_mapping(self):
-        """Admin has can_manage_filament_mappings."""
-        self.client.login(username="admin_user", password="testpass123")
-        resp = self.client.post(
-            reverse("core:save_filament_mapping"),
-            {"spoolman_filament_id": "2", "filament_name": "PETG", "orca_filament_profile_id": ""},
-        )
-        self.assertNotEqual(resp.status_code, 403)
-
-    def test_unauthenticated_cannot_save_filament_mapping(self):
-        """Unauthenticated users should be denied."""
-        resp = self.client.post(
-            reverse("core:save_filament_mapping"),
-            {"spoolman_filament_id": "1", "filament_name": "PLA"},
-        )
-        self.assertIn(resp.status_code, [302, 403])

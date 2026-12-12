@@ -12,6 +12,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from core.api.views import (
+    FilamentViewSet,
     HardwarePartViewSet,
     OrcaPrintPresetViewSet,
     PartViewSet,
@@ -22,7 +23,6 @@ from core.api.views import (
     ProjectHardwareDetail,
     ProjectHardwareListCreate,
     ProjectViewSet,
-    SpoolmanFilamentMappingViewSet,
 )
 
 app_name = "api"
@@ -31,7 +31,7 @@ router = DefaultRouter()
 router.register("projects", ProjectViewSet, basename="project")
 router.register("parts", PartViewSet, basename="part")
 router.register("hardware-parts", HardwarePartViewSet, basename="hardwarepart")
-router.register("spoolman-filaments", SpoolmanFilamentMappingViewSet, basename="spoolman-filament")
+router.register("filaments", FilamentViewSet, basename="filament")
 router.register("print-presets", OrcaPrintPresetViewSet, basename="print-preset")
 
 urlpatterns = [

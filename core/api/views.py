@@ -26,6 +26,7 @@ from rest_framework.response import Response
 
 from core.api.permissions import ReadOrProjectManage
 from core.api.serializers import (
+    FilamentSerializer,
     HardwarePartSerializer,
     OrcaPrintPresetSerializer,
     PartCopyRequestSerializer,
@@ -36,9 +37,9 @@ from core.api.serializers import (
     ProjectHardwareSerializer,
     ProjectSerializer,
     ProjectTreeSerializer,
-    SpoolmanFilamentMappingSerializer,
 )
 from core.models import (
+    Filament,
     HardwarePart,
     OrcaPrintPreset,
     Part,
@@ -47,7 +48,6 @@ from core.models import (
     Project,
     ProjectDocument,
     ProjectHardware,
-    SpoolmanFilamentMapping,
 )
 from core.views.helpers import _requeue_stale_estimates, _trigger_part_estimation
 
@@ -327,7 +327,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @extend_schema(
         summary="Completeness check for this project",
         description=(
-            "Flags parts missing an STL file, a Spoolman filament id, or whose "
+            "Flags parts missing an STL file, a filament, or whose "
             "estimation errored, and flags the project itself when it has no parts. "
             "`ok` is `true` only when `issues` is empty."
         ),
@@ -355,7 +355,7 @@ class ProjectViewSet(viewsets.ModelViewSet):
         """Report completeness issues that would block building the project.
 
         Flags each part of the project subtree that is missing an STL
-        file, missing a ``spoolman_filament_id``, or whose estimation errored, plus the
+        file, missing a filament, or whose estimation errored, plus the
         project itself when it has no parts at all. ``ok`` is ``True`` only when the
         issue list is empty.
         """
@@ -367,8 +367,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
         for part in parts:
             if not part.stl_file:
                 issues.append({"part_id": part.pk, "part_name": part.name, "issue": "Missing STL file."})
-            if part.spoolman_filament_id is None:
-                issues.append({"part_id": part.pk, "part_name": part.name, "issue": "Missing Spoolman filament id."})
+            if part.filament_id is None:
+                issues.append({"part_id": part.pk, "part_name": part.name, "issue": "Missing filament."})
             if part.estimation_status == Part.ESTIMATION_ERROR:
                 issues.append({"part_id": part.pk, "part_name": part.name, "issue": "Estimation status is error."})
         return Response({"ok": not issues, "issues": issues})
@@ -381,13 +381,22 @@ class PartViewSet(viewsets.ModelViewSet):
     serializer_class = PartSerializer
     permission_classes = [ReadOrProjectManage]
     filter_backends = [filters.SearchFilter]
-    search_fields = ["name", "material"]
+    search_fields = ["name", "filament__name"]
 
     def perform_update(self, serializer: PartSerializer) -> None:
-        """Save the part; when it moved to another project, re-queue it if its preset changed."""
-        before = serializer.instance.project_id
+        """Save the part and refresh its estimation like the UI does.
+
+        A changed filament or print preset re-queues the estimation (or clears it when the part is
+        not estimable). A move to another project re-queues it if the inherited preset changed.
+        """
+        instance = serializer.instance
+        project_before = instance.project_id
+        inputs_before = (instance.filament_id, instance.print_preset_id)
         part = serializer.save()
-        if part.project_id != before:
+        if (part.filament_id, part.print_preset_id) != inputs_before:
+            if not _trigger_part_estimation(part):
+                part.clear_estimate()
+        elif part.project_id != project_before:
             _requeue_stale_estimates([part])
 
     @extend_schema(
@@ -583,11 +592,11 @@ class HardwarePartViewSet(viewsets.ModelViewSet):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class SpoolmanFilamentMappingViewSet(viewsets.ReadOnlyModelViewSet):
-    """Read-only lookup of Spoolman filament mappings (valid ``spoolman_filament_id`` choices)."""
+class FilamentViewSet(viewsets.ReadOnlyModelViewSet):
+    """Read-only lookup of the filament catalog (valid ``part.filament`` choices)."""
 
-    queryset = SpoolmanFilamentMapping.objects.all()
-    serializer_class = SpoolmanFilamentMappingSerializer
+    queryset = Filament.objects.select_related("orca_filament_profile")
+    serializer_class = FilamentSerializer
     permission_classes = [ReadOrProjectManage]
 
 

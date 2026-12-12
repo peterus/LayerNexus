@@ -2,7 +2,7 @@
 
 Django 6.1 web app to manage large-scale 3D printing. Core workflow:
 **STL upload → OrcaSlicer slicing → G-code to Klipper/Moonraker → print-job & queue tracking.**
-Filament inventory via Spoolman. Python 3.12+ (Django 6 requires ≥3.12; CI + Docker: 3.14),
+Filaments come from a built-in catalog (`Filament`). Python 3.12+ (Django 6 requires ≥3.12; CI + Docker: 3.14),
 SQLite. Dependencies managed with **uv** (`pyproject.toml` + committed `uv.lock`).
 Versions come from git tags (see **Releases**) — `VERSION` and `[project].version` are a
 `0.0.0` placeholder; never bump them by hand.
@@ -34,7 +34,7 @@ uv lock --upgrade-package <pkg>   # upgrade one package in the lock
 uv lock --check                   # CI gate: uv.lock must match pyproject.toml
 ```
 
-Docker (full stack: `web` + `worker` + `orcaslicer` + `spoolman`):
+Docker (full stack: `web` + `worker` + `orcaslicer`):
 
 ```bash
 docker compose up -d
@@ -47,7 +47,7 @@ docker compose restart web        # after config changes
 The Compose services mount only the `media` and `data` volumes — source is baked into
 the image, so rebuild/recreate after code changes (`docker compose up -d --build`).
 Either the venv or Docker works for management commands; Docker is required to
-exercise the OrcaSlicer/Spoolman integrations end to end.
+exercise the OrcaSlicer integration end to end.
 
 ## Structure
 
@@ -65,7 +65,7 @@ core/                      # main Django app
 │   ├── documents.py       #   ProjectDocument, FileVersion (uploads, up to 75 MB)
 │   ├── hardware.py        #   HardwarePart, ProjectHardware
 │   ├── orca_profiles.py   #   OrcaMachine/Filament/PrintPreset profiles
-│   ├── spoolman.py        #   SpoolmanFilamentMapping
+│   ├── filaments.py       #   Filament (built-in catalog; Part.filament)
 │   └── file_copy.py       #   duplicate_field_file() + CopiedFiles (deep-copy file helper)
 ├── views/                 # class-based views, one module per domain
 ├── forms/                 # ModelForms, one module per domain
@@ -87,11 +87,11 @@ static/                    # CSS, JS, Three.js 3D viewer, favicon
 ### Services (`core/services/`)
 
 `orcaslicer` (slicing API), `moonraker` + `moonraker_ws` (Klipper control, REST +
-WebSocket), `spoolman` (filament), `queue` (queue-start logic), `slicing` /
+WebSocket), `queue` (queue-start logic), `slicing` /
 `slicing_worker`, `printer_backend`, `printer_status_sync`, `profile_import`,
 `gcode_thumbnail`, `threemf`.
 
-The external API clients (`moonraker`, `orcaslicer`, `spoolman`, …) are each a class
+The external API clients (`moonraker`, `orcaslicer`, …) are each a class
 with a custom exception (e.g. `MoonrakerError`) and log via
 `logging.getLogger(__name__)`; some modules (`printer_status_sync`, `slicing_worker`)
 are function-based instead. All handle connection errors gracefully and are tested
@@ -100,8 +100,8 @@ with `unittest.mock` (never hit the real API in tests).
 ## Runtime
 
 Two processes: `web` (gunicorn) and `worker` (`manage.py moonraker_worker`, polls
-printers / syncs status). Health check: `GET /health/`. Plus two sidecar containers:
-`orcaslicer` (`:3000`) and `spoolman` (`:7912`).
+printers / syncs status). Health check: `GET /health/`. Plus one sidecar container:
+`orcaslicer` (`:3000`).
 
 ## RBAC — mandatory on every write view
 
@@ -112,13 +112,13 @@ from `core/mixins.py`** — `LoginRequiredMixin` alone is only acceptable for re
 | Role (Django group) | Grants |
 |---|---|
 | `Admin` | everything + user management (`auth.change_user`) |
-| `Operator` | manage/control printers, print queue, dequeue, Orca profiles, filament mappings |
+| `Operator` | manage/control printers, print queue, dequeue, Orca profiles, filament catalog |
 | `Designer` | manage projects, manage queue, dequeue |
 
 First registered user → `Admin`; subsequent self-registrations → `Designer`.
 
 Mixins: `AdminRequiredMixin`, `ProjectManageMixin`, `PrinterManageMixin`,
-`PrinterControlMixin`, `OrcaProfileManageMixin`, `FilamentMappingManageMixin`,
+`PrinterControlMixin`, `OrcaProfileManageMixin`, `FilamentManageMixin`,
 `QueueManageMixin`, `QueueDequeueMixin`. Role mixins set `raise_exception = True`
 (403, not a redirect, for authenticated-but-unauthorized users).
 
@@ -231,7 +231,7 @@ version ran migrations). Prod pulls `:latest`.
 ## Environment variables
 
 `DJANGO_SECRET_KEY` (required if `DEBUG=0`), `DEBUG`, `ALLOWED_HOSTS`,
-`CSRF_TRUSTED_ORIGINS`, `SPOOLMAN_URL`, `ORCASLICER_API_URL`, `ALLOW_REGISTRATION`,
+`CSRF_TRUSTED_ORIGINS`, `ORCASLICER_API_URL`, `ALLOW_REGISTRATION`,
 `DATABASE_PATH`, `DATABASE_TIMEOUT`, `LOG_LEVEL`, `WORKER_RELOAD_INTERVAL`, `SESSION_COOKIE_AGE`,
 `SESSION_SAVE_EVERY_REQUEST`, `TIME_ZONE` (default `UTC`; prod `Europe/Vienna`),
 `SCHEDULED_START_MAX_LATENESS` (minutes, default 30). See `.env.example`. Document new vars there and in

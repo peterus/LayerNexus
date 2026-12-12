@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from unittest import mock
+
 from django.contrib.auth.models import Permission, User
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
-from core.models import OrcaPrintPreset, Part, PrintJob, PrintJobPart, Project
+from core.models import Filament, OrcaPrintPreset, Part, PrintJob, PrintJobPart, Project
 from core.tests.mixins import make_completed_job
 
 
@@ -48,27 +50,130 @@ class ApiProjectPartTests(APITestCase):
     def test_part_crud_roundtrip(self) -> None:
         """Create a part in a project, patch scalar fields and delete it."""
         project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        filament = Filament.objects.create(name="Red PLA", color_hex="ff0000")
+        other = Filament.objects.create(name="Blue PLA", color_hex="0000ff")
         resp = self.client.post(
             "/api/v1/parts/",
-            {"project": project.pk, "name": "Gear", "material": "PLA", "color": "red"},
+            {"project": project.pk, "name": "Gear", "filament": filament.pk},
             format="json",
         )
         self.assertEqual(resp.status_code, 201, resp.data)
         pk = resp.data["id"]
         self.assertEqual(resp.data["quantity"], 1)
+        self.assertEqual(resp.data["filament"], filament.pk)
+        for gone in ("color", "material"):
+            self.assertNotIn(gone, resp.data)
 
         resp = self.client.patch(
             f"/api/v1/parts/{pk}/",
-            {"color": "blue", "notes": "tight fit"},
+            {"filament": other.pk, "notes": "tight fit"},
             format="json",
         )
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.data["color"], "blue")
+        self.assertEqual(resp.data["filament"], other.pk)
         self.assertEqual(resp.data["notes"], "tight fit")
 
         resp = self.client.delete(f"/api/v1/parts/{pk}/")
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(Part.objects.filter(pk=pk).exists())
+
+    def _part_with_stl(self, **fields: object) -> Part:
+        """A part with a model file in a project that has a default preset."""
+        project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        return Part.objects.create(project=project, name="Gear", stl_file="stl_files/g.stl", **fields)
+
+    @mock.patch("core.views.helpers._start_orcaslicer_worker")
+    def test_patch_filament_requeues_estimation(self, _worker: mock.Mock) -> None:
+        """Changing the filament via the API queues a new estimation, like the UI."""
+        part = self._part_with_stl()
+        fil = Filament.objects.create(name="Galaxy Black")
+        resp = self.client.patch(f"/api/v1/parts/{part.pk}/", {"filament": fil.pk}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        part.refresh_from_db()
+        self.assertEqual(part.estimation_status, Part.ESTIMATION_PENDING)
+
+    @mock.patch("core.views.helpers._start_orcaslicer_worker")
+    def test_patch_print_preset_requeues_estimation(self, _worker: mock.Mock) -> None:
+        """Changing the print preset via the API queues a new estimation."""
+        part = self._part_with_stl()
+        other = OrcaPrintPreset.objects.create(
+            name="Q", orca_name="Q", state=OrcaPrintPreset.STATE_RESOLVED, instantiation=True
+        )
+        resp = self.client.patch(f"/api/v1/parts/{part.pk}/", {"print_preset": other.pk}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        part.refresh_from_db()
+        self.assertEqual(part.estimation_status, Part.ESTIMATION_PENDING)
+
+    @mock.patch("core.views.helpers._start_orcaslicer_worker")
+    def test_patch_unrelated_or_unchanged_does_not_requeue(self, _worker: mock.Mock) -> None:
+        """Notes-only and same-filament patches leave the estimation alone."""
+        fil = Filament.objects.create(name="Galaxy Black")
+        part = self._part_with_stl(filament=fil)
+        for body in ({"notes": "tight fit"}, {"filament": fil.pk}):
+            resp = self.client.patch(f"/api/v1/parts/{part.pk}/", body, format="json")
+            self.assertEqual(resp.status_code, 200, resp.data)
+            part.refresh_from_db()
+            self.assertEqual(part.estimation_status, Part.ESTIMATION_NONE)
+
+    def test_part_filament_invalid_pk_400(self) -> None:
+        """An unknown filament pk is rejected."""
+        project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        resp = self.client.post(
+            "/api/v1/parts/", {"project": project.pk, "name": "Gear", "filament": 9999}, format="json"
+        )
+        self.assertEqual(resp.status_code, 400, resp.data)
+        self.assertIn("filament", resp.data)
+
+    def test_part_search_by_filament_name(self) -> None:
+        """?search= matches the filament name."""
+        project = Project.objects.create(name="Module", default_print_preset=self.preset)
+        fil = Filament.objects.create(name="Galaxy Black")
+        hit = Part.objects.create(project=project, name="Gear", filament=fil)
+        Part.objects.create(project=project, name="Other")
+        resp = self.client.get("/api/v1/parts/?search=Galaxy")
+        self.assertEqual(resp.status_code, 200)
+        results = resp.data["results"] if isinstance(resp.data, dict) else resp.data
+        self.assertEqual([r["id"] for r in results], [hit.pk])
+
+
+class ApiPartInactiveFilamentTests(APITestCase):
+    """Inactive filaments may only stay on a part, never be newly assigned."""
+
+    def setUp(self) -> None:
+        """Authenticate a manage-capable user and create a project plus filaments."""
+        user = User.objects.create_user("designer2", password="x")
+        user.user_permissions.add(Permission.objects.get(codename="can_manage_projects"))
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {Token.objects.create(user=user).key}")
+        preset = OrcaPrintPreset.objects.create(
+            name="P", orca_name="P", state=OrcaPrintPreset.STATE_RESOLVED, instantiation=True
+        )
+        self.project = Project.objects.create(name="Module", default_print_preset=preset)
+        self.inactive = Filament.objects.create(name="Old", is_active=False)
+        self.other_inactive = Filament.objects.create(name="Older", is_active=False)
+
+    def test_create_with_inactive_filament_rejected(self) -> None:
+        """Creating a part with an inactive filament returns 400."""
+        resp = self.client.post(
+            "/api/v1/parts/",
+            {"project": self.project.pk, "name": "G", "filament": self.inactive.pk},
+            format="json",
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("filament", resp.data)
+
+    def test_update_keeping_current_inactive_filament_allowed(self) -> None:
+        """A part may keep its (now inactive) filament on update."""
+        part = Part.objects.create(project=self.project, name="G", filament=self.inactive)
+        resp = self.client.patch(
+            f"/api/v1/parts/{part.pk}/", {"filament": self.inactive.pk, "notes": "n"}, format="json"
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+
+    def test_update_switching_to_other_inactive_filament_rejected(self) -> None:
+        """Switching to a different inactive filament returns 400."""
+        part = Part.objects.create(project=self.project, name="G", filament=self.inactive)
+        resp = self.client.patch(f"/api/v1/parts/{part.pk}/", {"filament": self.other_inactive.pk}, format="json")
+        self.assertEqual(resp.status_code, 400)
 
 
 class ApiTreeContractTests(APITestCase):

@@ -67,7 +67,6 @@ nav:
       - OrcaSlicer: integrations/orcaslicer.md
       - Klipper / Moonraker: integrations/moonraker.md
       - KlipperScreen: integrations/klipperscreen.md
-      - Spoolman: integrations/spoolman.md
   - Advanced:
       - HTTPS & Reverse Proxy: advanced/reverse-proxy.md
       - Backup & Restore: advanced/backup.md

@@ -55,10 +55,10 @@ class OrcaProfileManageMixin(RoleRequiredMixin):
     permission_required = "core.can_manage_orca_profiles"
 
 
-class FilamentMappingManageMixin(RoleRequiredMixin):
-    """Require permission to manage Spoolman filament mappings."""
+class FilamentManageMixin(RoleRequiredMixin):
+    """Require permission to manage the filament catalog."""
 
-    permission_required = "core.can_manage_filament_mappings"
+    permission_required = "core.can_manage_filaments"
 
 
 class QueueManageMixin(RoleRequiredMixin):

@@ -611,6 +611,108 @@ class SliceJobUsesJobPresetTests(TestCase):
         self.assertEqual(captured["print_preset"], job_preset)
 
 
+class FilamentProfileResolutionTests(TestCase):
+    """The slicer gets the Orca filament profile of the part's catalog filament."""
+
+    def setUp(self) -> None:
+        from core.models import Filament, OrcaFilamentProfile, OrcaMachineProfile, OrcaPrintPreset, Project
+
+        self.profile = OrcaFilamentProfile.objects.create(name="PETG", settings={"filament_type": ["PETG"]})
+        self.other_profile = OrcaFilamentProfile.objects.create(name="PLA", settings={"filament_type": ["PLA"]})
+        self.filament = Filament.objects.create(name="Red PETG", color_hex="FF0000", orca_filament_profile=self.profile)
+        self.other_filament = Filament.objects.create(name="PLA", orca_filament_profile=self.other_profile)
+        self.preset = OrcaPrintPreset.objects.create(
+            name="P", orca_name="P", state=OrcaPrintPreset.STATE_RESOLVED, instantiation=True
+        )
+        self.machine = OrcaMachineProfile.objects.create(
+            name="M", orca_name="M", state=OrcaMachineProfile.STATE_RESOLVED, instantiation=True
+        )
+        self.project = Project.objects.create(name="Proj")
+
+    def _make_part(self, name: str, filament, **extra):
+        part = Part.objects.create(
+            name=name, project=self.project, print_preset=self.preset, filament=filament, **extra
+        )
+        part.stl_file.name = "stl_files/x.stl"
+        part.save(update_fields=["stl_file"])
+        return part
+
+    def test_estimate_uses_part_filament_profile(self) -> None:
+        """Estimating a part passes the profile of ``Part.filament`` to the slicer kwargs."""
+        from core.services import slicing_worker
+
+        part = self._make_part("p", self.filament, estimation_status=Part.ESTIMATION_ESTIMATING)
+        captured: dict = {}
+
+        def fake_build_kwargs(machine_profile, print_preset, filament_profile):
+            captured["filament_profile"] = filament_profile
+            return {}
+
+        with (
+            patch.object(slicing_worker, "_find_compatible_machine", return_value=self.machine),
+            patch.object(slicing_worker, "_build_slicer_kwargs", side_effect=fake_build_kwargs),
+            patch.object(slicing_worker, "create_3mf_bundle", return_value=(b"3mf", [])),
+            patch.object(slicing_worker, "OrcaSlicerAPIClient") as client_cls,
+        ):
+            client_cls.return_value.slice_bundle.return_value = MagicMock(
+                total_filament_grams=1.0, total_filament_mm=1.0, total_print_time_seconds=1
+            )
+            slicing_worker._estimate_part_in_background(part.pk)
+
+        self.assertEqual(captured["filament_profile"], self.profile)
+
+    def test_estimate_without_filament_passes_no_profile(self) -> None:
+        """A part without a filament is estimated without a filament profile."""
+        from core.services import slicing_worker
+
+        part = self._make_part("p", None, estimation_status=Part.ESTIMATION_ESTIMATING)
+        captured: dict = {}
+
+        def fake_build_kwargs(machine_profile, print_preset, filament_profile):
+            captured["filament_profile"] = filament_profile
+            return {}
+
+        with (
+            patch.object(slicing_worker, "_find_compatible_machine", return_value=self.machine),
+            patch.object(slicing_worker, "_build_slicer_kwargs", side_effect=fake_build_kwargs),
+            patch.object(slicing_worker, "create_3mf_bundle", return_value=(b"3mf", [])),
+            patch.object(slicing_worker, "OrcaSlicerAPIClient") as client_cls,
+        ):
+            client_cls.return_value.slice_bundle.return_value = MagicMock(
+                total_filament_grams=1.0, total_filament_mm=1.0, total_print_time_seconds=1
+            )
+            slicing_worker._estimate_part_in_background(part.pk)
+
+        self.assertIsNone(captured["filament_profile"])
+
+    def test_job_slice_uses_first_part_filament_profile(self) -> None:
+        """A job slice uses the filament profile of the first job part (pk order)."""
+        from core.services import slicing_worker
+
+        first = self._make_part("first", self.filament)
+        second = self._make_part("second", self.other_filament)
+        job = PrintJob.objects.create(name="J", machine_profile=self.machine, print_preset=self.preset)
+        PrintJobPart.objects.create(print_job=job, part=first, quantity=1)
+        PrintJobPart.objects.create(print_job=job, part=second, quantity=1)
+        captured: dict = {}
+
+        def fake_build_kwargs(machine_profile, print_preset, filament_profile):
+            captured["filament_profile"] = filament_profile
+            return {}
+
+        with (
+            patch.object(slicing_worker, "_build_slicer_kwargs", side_effect=fake_build_kwargs),
+            patch.object(slicing_worker, "create_3mf_bundle", return_value=(b"3mf", [])),
+            patch.object(slicing_worker, "OrcaSlicerAPIClient") as client_cls,
+        ):
+            client_cls.return_value.slice_bundle.return_value = MagicMock(
+                plates=[], total_filament_grams=None, total_filament_mm=None, total_print_time_seconds=None
+            )
+            slicing_worker._slice_job_in_background(job.pk)
+
+        self.assertEqual(captured["filament_profile"], self.profile)
+
+
 class EstimationPresetResolutionTests(TestCase):
     """Bottom-up preset resolution: own preset, else nearest project default up the tree."""
 

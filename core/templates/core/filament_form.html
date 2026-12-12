@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+
+{% block title %}{% if is_edit %}Edit Filament{% else %}New Filament{% endif %} — {{ APP_NAME }}{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{% url 'core:filament_list' %}">Filaments</a></li>
+    <li class="breadcrumb-item active">{% if is_edit %}Edit{% else %}New Filament{% endif %}</li>
+  </ol>
+</nav>
+
+<div class="row justify-content-center">
+  <div class="col-lg-8">
+    <div class="card shadow-sm">
+      <div class="card-header">
+        <h4 class="mb-0">
+          <i class="bi bi-{% if is_edit %}pencil{% else %}plus-lg{% endif %} me-2"></i>
+          {% if is_edit %}Edit Filament{% else %}New Filament{% endif %}
+        </h4>
+      </div>
+      <div class="card-body">
+        <form method="post" novalidate>
+          {% csrf_token %}
+
+          <div class="mb-3">
+            <label for="{{ form.name.id_for_label }}" class="form-label">Name <span class="text-danger">*</span></label>
+            <input type="text" name="{{ form.name.html_name }}" id="{{ form.name.id_for_label }}"
+                   class="form-control {% if form.name.errors %}is-invalid{% endif %}"
+                   value="{{ form.name.value|default:'' }}" placeholder="e.g. Prusament PETG Orange">
+            {% for error in form.name.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+          </div>
+
+          <div class="mb-3">
+            <label for="{{ form.color_hex.id_for_label }}" class="form-label">Color</label>
+            <input type="text" name="{{ form.color_hex.html_name }}" id="{{ form.color_hex.id_for_label }}"
+                   class="form-control {% if form.color_hex.errors %}is-invalid{% endif %}"
+                   value="{{ form.color_hex.value|default:'' }}" placeholder="F72323" maxlength="7">
+            {% for error in form.color_hex.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+            <div class="form-text">{{ form.color_hex.help_text }}</div>
+          </div>
+
+          <div class="mb-3">
+            <label for="{{ form.orca_filament_profile.id_for_label }}" class="form-label">OrcaSlicer filament profile</label>
+            <select name="{{ form.orca_filament_profile.html_name }}" id="{{ form.orca_filament_profile.id_for_label }}"
+                    class="form-select {% if form.orca_filament_profile.errors %}is-invalid{% endif %}">
+              {% for value, label in form.orca_filament_profile.field.choices %}
+              <option value="{{ value }}" {% if form.orca_filament_profile.value|stringformat:"s" == value|stringformat:"s" %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            {% for error in form.orca_filament_profile.errors %}<div class="invalid-feedback">{{ error }}</div>{% endfor %}
+          </div>
+
+          <div class="form-check mb-3">
+            <input type="checkbox" name="{{ form.is_active.html_name }}" id="{{ form.is_active.id_for_label }}"
+                   class="form-check-input" {% if form.is_active.value %}checked{% endif %}>
+            <label for="{{ form.is_active.id_for_label }}" class="form-check-label">Active</label>
+            <div class="form-text">Inactive filaments are hidden from selection lists.</div>
+          </div>
+
+          {% if form.non_field_errors %}
+          <div class="alert alert-danger">{{ form.non_field_errors }}</div>
+          {% endif %}
+
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-check-lg me-1"></i>{% if is_edit %}Save Changes{% else %}Create Filament{% endif %}
+            </button>
+            <a href="{% url 'core:filament_list' %}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
