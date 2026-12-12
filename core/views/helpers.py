@@ -92,7 +92,8 @@ def _requeue_stale_estimates(parts: Iterable[Part], *, force: bool = False) -> i
         if queue_ids:
             Part.clear_estimates(queue_ids, queued=True)
     if queue_ids:
-        # Started after the commit so the worker sees the pending parts.
-        _start_orcaslicer_worker()
+        # Started after the commit so the worker sees the pending parts, also when the
+        # caller wraps this in an outer transaction (e.g. the Django admin's save).
+        transaction.on_commit(_start_orcaslicer_worker)
         logger.info("Re-queued estimation for %d part(s)", len(queue_ids))
     return len(queue_ids)

@@ -321,7 +321,8 @@ class ApiMoveRequeueTests(APITestCase):
         )
 
     def test_patch_parent_requeues(self, worker: mock.Mock) -> None:
-        resp = self.client.patch(f"/api/v1/projects/{self.sub.pk}/", {"parent": self.other.pk}, format="json")
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.patch(f"/api/v1/projects/{self.sub.pk}/", {"parent": self.other.pk}, format="json")
         self.assertEqual(resp.status_code, 200)
         self.part.refresh_from_db()
         self.assertEqual(self.part.estimation_status, Part.ESTIMATION_PENDING)

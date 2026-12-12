@@ -100,7 +100,8 @@ class CopyViewTests(_RBACTestBase):
         self.assertIn("nope", str(resp.context["form"].errors))
 
     def test_copy_requeues_only_parts_with_changed_preset(self, worker: mock.Mock) -> None:
-        self.client.post(self._copy_url(self.sub), {"name": "into-B", "target": self.other.pk})
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self._copy_url(self.sub), {"name": "into-B", "target": self.other.pk})
         moved = Project.objects.get(name="into-B").parts.get()
         self.assertEqual(moved.estimation_status, Part.ESTIMATION_PENDING)
         self.assertIsNone(moved.estimated_with_preset)
@@ -250,11 +251,22 @@ class RequeueStaleEstimatesTests(TestCase):
 
     def test_changed_preset_is_cleared_and_queued(self, worker: mock.Mock) -> None:
         part = self._part(self.sub)
-        self.assertEqual(_requeue_stale_estimates([self._fresh(part)]), 1)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(_requeue_stale_estimates([self._fresh(part)]), 1)
         part.refresh_from_db()
         self.assertEqual(part.estimation_status, Part.ESTIMATION_PENDING)
         self.assertIsNone(part.filament_used_grams)
         self.assertIsNone(part.estimated_with_preset)
+        worker.assert_called_once()
+
+    def test_worker_starts_only_after_commit(self, worker: mock.Mock) -> None:
+        part = self._part(self.sub)
+        with self.captureOnCommitCallbacks(execute=False) as callbacks:
+            self.assertEqual(_requeue_stale_estimates([self._fresh(part)]), 1)
+            worker.assert_not_called()
+        self.assertEqual(len(callbacks), 1)
+        worker.assert_not_called()
+        callbacks[0]()
         worker.assert_called_once()
 
     def test_unchanged_preset_is_kept(self, worker: mock.Mock) -> None:
