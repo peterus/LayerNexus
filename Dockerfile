@@ -1,6 +1,6 @@
 # uv binary source. A named FROM stage (not an inline COPY --from=<image>) so
 # Dependabot's docker ecosystem tracks and bumps the uv tag.
-FROM ghcr.io/astral-sh/uv:0.13 AS uv
+FROM ghcr.io/astral-sh/uv:0.14 AS uv
 
 # ──────────────────────────────────────────────
 # Base stage: shared between release and debug
